@@ -43,8 +43,13 @@ export const BALL = {
   gravity: 9.81,
   bounce: 0.52,
   controlRadius: 1.05,
-  controlMaxSpeed: 15,
+  // A loose ball within a stretched leg is taken (chest-high a little closer); one moving faster
+  // than a clean touch allows may still be taken, or else it comes off the player as a heavy touch.
+  receiveReach: 1.4,
   controlMaxHeight: 1.1,
+  chestHeight: 1.7,
+  cleanTouchSpeed: 15,
+  hardestTouchSpeed: 32,
   dribbleOffset: 0.85,
 };
 

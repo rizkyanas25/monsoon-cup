@@ -4,7 +4,7 @@
 import { BALL, DIFFICULTY, GOALKEEPER, MATCH, PITCH, PLAYER, STEP, TEAMS, inPuddle } from './config.js';
 import { OUT_END, OUT_GOAL, OUT_SIDE, createBall, placeBall, stepBall } from './ball.js';
 import { aiIntent, chooseChasers } from './ai.js';
-import { attackDir, canControl, carryBall, createPlayers, homeSpot, keeperInHands, separatePlayers, steerPlayer } from './players.js';
+import { attackDir, canControl, carryBall, firstTouchChance, createPlayers, homeSpot, keeperInHands, separatePlayers, steerPlayer } from './players.js';
 import { createRandom } from './random.js';
 import { clamp, dist } from './vec.js';
 import { createFx, shake, skid, splash, spray, stepFx } from './fx.js';
@@ -111,6 +111,28 @@ export function setupKickoff(match, team) {
 }
 
 /** Hands the ball to a player and makes that player the person's when it is their team. */
+/**
+ * A ball too hot to kill: it comes off the player's body, most of its pace gone, at an angle, and
+ * drops loose a stride or two away for whoever is quickest, the player who touched it included.
+ */
+function heavyTouch(match, player) {
+  const ball = match.ball;
+  const speed = Math.hypot(ball.vx, ball.vy);
+  const keep = match.rng.range(0.18, 0.32);
+  const turn = match.rng.range(-0.9, 0.9);
+  const c = Math.cos(turn);
+  const s = Math.sin(turn);
+  const vx = ball.vx * keep;
+  const vy = ball.vy * keep;
+  ball.vx = vx * c - vy * s;
+  ball.vy = vx * s + vy * c;
+  ball.vz = Math.min(ball.vz, 0) * -0.3 + match.rng.range(0, 1.5);
+  ball.lastTouch = player;
+  ball.fromShot = false;
+  player.kickCooldown = 0.12;
+  match.sounds.push({ kind: 'kick', power: Math.min(0.6, speed / 40) });
+}
+
 function giveBall(match, player) {
   const ball = match.ball;
   // A keeper may take it in hand only off the other side (a save, a catch, a loose ball they
@@ -271,7 +293,8 @@ function resolvePossession(match, dt) {
     if (best) {
       const wasShot = ball.lastTouch && ball.lastTouch.team !== best.team && Math.hypot(ball.vx, ball.vy) > 12;
       if (wasShot && best.role !== 'keeper') match.sounds.push({ kind: 'kick', power: 0.3 });
-      giveBall(match, best);
+      if (match.rng.next() < firstTouchChance(best, ball)) giveBall(match, best);
+      else heavyTouch(match, best);
     }
     return;
   }

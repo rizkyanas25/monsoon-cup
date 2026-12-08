@@ -135,14 +135,28 @@ export function keeperInHands(player, ball) {
   return fromLine < PITCH.boxDepth && Math.abs(player.y - PITCH.width / 2) < PITCH.boxWidth / 2;
 }
 
-/** Can this player take the free ball now? */
+/**
+ * Is the free ball within this player's reach? Any loose ball counts, a teammate's pass or the
+ * other side's: on the ground within a stretched leg, up to the chest a little closer. How fast it
+ * comes decides only how the touch goes (see firstTouch), never whether it passes through them.
+ */
 export function canControl(player, ball) {
   if (ball.owner !== null || player.stunned > 0 || player.kickCooldown > 0) return false;
-  if (ball.z > BALL.controlMaxHeight) return false;
-  const reach = player.role === 'keeper' ? BALL.controlRadius + 0.4 : BALL.controlRadius;
-  if (dist(player, ball) > reach) return false;
-  const relSpeed = Math.hypot(ball.vx - player.vx, ball.vy - player.vy);
-  return relSpeed < BALL.controlMaxSpeed || player.role === 'keeper';
+  if (ball.z > BALL.chestHeight) return false;
+  let reach = player.role === 'keeper' ? BALL.receiveReach + 0.4 : BALL.receiveReach;
+  if (ball.z > BALL.controlMaxHeight) reach *= 0.75;
+  return dist(player, ball) <= reach;
+}
+
+/**
+ * The chance a player kills the ball dead with the first touch: certain up to a clean-touch speed,
+ * falling to a sliver for the hardest-struck balls. Keepers use their hands.
+ */
+export function firstTouchChance(player, ball) {
+  if (player.role === 'keeper') return 1;
+  const rel = Math.hypot(ball.vx - player.vx, ball.vy - player.vy);
+  if (rel <= BALL.cleanTouchSpeed) return 1;
+  return clamp(1 - (rel - BALL.cleanTouchSpeed) / (BALL.hardestTouchSpeed - BALL.cleanTouchSpeed), 0.12, 1);
 }
 
 /**
