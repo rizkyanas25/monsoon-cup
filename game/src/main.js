@@ -141,7 +141,7 @@ function draw(extra = {}) {
     drawOverlay(renderer, state.clock, match.weather ? 0.62 * WEATHER_MODES[match.weather.mode].rainScale : 1);
     const owner = shown.ball.owner;
     if (owner && !title && !replay && match.phase !== PHASE_GOAL && match.phase !== PHASE_PENALTIES) {
-      const at = projectToScreen(world, owner.x, owner.y, 5.6);
+      const at = projectToScreen(world, owner.x, owner.y, 4.4);
       if (at.visible) drawOwnerTag(ctx, owner, at.x, at.y);
     }
   } else {

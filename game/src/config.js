@@ -4,13 +4,17 @@
 /** The fixed simulation step: physics, AI and the clock all advance in these slices. */
 export const STEP = 1 / 120;
 
-/** The pitch, goals and boxes, in metres. x runs left to right, y top to bottom. */
+/**
+ * The pitch, goals and boxes, in metres. x runs left to right, y top to bottom. The goals are
+ * built to the chibi players' scale rather than to regulation size, so the mouth stays a big,
+ * readable target next to them.
+ */
 export const PITCH = {
   length: 100,
   width: 56,
-  goalWidth: 7.6,
-  crossbar: 2.45,
-  goalDepth: 2.4,
+  goalWidth: 9.2,
+  crossbar: 3.1,
+  goalDepth: 2.9,
   boxDepth: 15,
   boxWidth: 31,
   sixDepth: 5,
@@ -38,7 +42,7 @@ export const MATCH = {
 
 /**
  * A level match goes to penalties: five each at the Kites' end, then sudden death. aimWidth is
- * how far either side of the middle a full aim goes (the posts stand at 3.8 m, so a greedy
+ * how far either side of the middle a full aim goes (the posts stand at 4.6 m, so a greedy
  * aim goes wide); the keeper's reach shrinks against a harder strike.
  */
 export const PENALTY = {
@@ -46,11 +50,11 @@ export const PENALTY = {
   setupSeconds: 1.1,
   runSeconds: 0.38,
   resultSeconds: 1.7,
-  aimWidth: 4.4,
+  aimWidth: 5.3,
   aimSpeed: 1.5,
-  diveWidth: 2.2,
-  reach: 0.85,
-  standingReach: 0.9,
+  diveWidth: 2.9,
+  reach: 1.3,
+  standingReach: 1.25,
 };
 
 /** After a goal, the last seconds before it play again slowly, from a closer camera. */
@@ -109,8 +113,8 @@ export const PASS = {
 };
 
 export const GOALKEEPER = {
-  reach: 1.9,
-  diveSpeed: 9,
+  reach: 2.25,
+  diveSpeed: 10,
   holdSeconds: 1.1,
 };
 

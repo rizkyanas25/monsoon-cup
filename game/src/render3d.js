@@ -11,13 +11,14 @@ import { clamp } from './vec.js';
 
 const W = VIEW.width;
 const H = VIEW.height;
-const PLAYER_SCALE = 1.32;
+const PLAYER_SCALE = 1.05;
+const HAIR = ['#1f1814', '#3a2618', '#141826', '#4a2f1c', '#26201c'];
 const TRAIL = 12;
 const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const easeInOut = (t) => (t < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2);
 
 /** A chibi player rig: legs and arms on pivots so they can swing, a big head, hair. */
-function buildPlayerRig(mats, team, keeper) {
+function buildPlayerRig(mats, team, keeper, slot) {
   const kit = TEAMS[team];
   const shirt = keeper ? kit.keeper : kit.kit;
   const root = new THREE.Group();
@@ -47,8 +48,12 @@ function buildPlayerRig(mats, team, keeper) {
     // Keepers wear their club's colour darker, with a band of the outfield kit across it.
     addMesh(mats, body, new THREE.BoxGeometry(1.22, 0.22, 1.22), kit.kit, { y: 1.28, outline: 0.04 });
   }
-  addMesh(mats, body, new THREE.SphereGeometry(0.72, 14, 12), '#efc096', { y: 2.5, outline: 0.09 });
-  addMesh(mats, body, new THREE.SphereGeometry(0.77, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54), '#1f1814', { y: 2.6, z: -0.08, rx: -0.35, outline: 0.07 });
+  // Shoulders broader than the head, so the shirt colour reads from the stand above.
+  for (const side of [-1, 1]) addMesh(mats, body, new THREE.SphereGeometry(0.4, 10, 8), shirt, { x: side * 0.56, y: 1.72, outline: 0.06 });
+  addMesh(mats, body, new THREE.SphereGeometry(0.64, 14, 12), slot % 3 === 1 ? '#c98f63' : '#e8b88f', { y: 2.42, outline: 0.08 });
+  addMesh(mats, body, new THREE.SphereGeometry(0.69, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), HAIR[slot % HAIR.length], { y: 2.5, z: -0.07, rx: -0.35, outline: 0.06 });
+  // A headband in the club's trim: the team colour on top of every head.
+  addMesh(mats, body, new THREE.TorusGeometry(0.64, 0.12, 6, 18), keeper ? '#f4efe2' : kit.trim, { y: 2.62, rx: Math.PI / 2 - 0.3, z: -0.02 });
   return { root, body, legs, arms };
 }
 
@@ -96,7 +101,7 @@ export function createWorld3d(canvas, dpr = 1, { keepImage = false } = {}) {
   const beadGeo = new THREE.SphereGeometry(0.42, 10, 8);
   const trail = [];
   for (let i = 0; i < TRAIL; i += 1) {
-    const m = new THREE.Mesh(beadGeo, new THREE.MeshBasicMaterial({ color: '#fff3c4', transparent: true, opacity: 0, depthWrite: false }));
+    const m = new THREE.Mesh(beadGeo, new THREE.MeshBasicMaterial({ color: '#ffc46b', transparent: true, opacity: 0, depthWrite: false }));
     scene.add(m);
     trail.push(m);
   }
@@ -120,7 +125,7 @@ export function createWorld3d(canvas, dpr = 1, { keepImage = false } = {}) {
     uniform float uFocus;
     float blurAmount(float y) {
       float dy = y - uFocus;
-      return smoothstep(0.2, 0.2 + (dy > 0.0 ? 0.34 : 0.28), abs(dy));
+      return smoothstep(0.15, 0.15 + (dy > 0.0 ? 0.3 : 0.26), abs(dy));
     }`;
   const quadVert = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position, 1.0); }';
   const blurMat = (dx, dy) => new THREE.ShaderMaterial({
@@ -172,7 +177,7 @@ function cameraTarget(match, time) {
   const bz = toWZ(b.y);
   if (match.phase === PHASE_PENALTIES) {
     const spot = toWX(PITCH.length - PITCH.penaltySpot);
-    return { pos: [spot - 13, 10, 9], look: [PITCH.length / 2 - 2, 0.6, -0.5], fov: 34, focus: 0.55 };
+    return { pos: [spot - 12, 8, 7], look: [PITCH.length / 2, 1.2, -0.5], fov: 36, focus: 0.55 };
   }
   if (match.phase === PHASE_REPLAY && match.replayCam) {
     const cx = toWX(match.replayCam.x);
@@ -186,17 +191,17 @@ function cameraTarget(match, time) {
     const lead = match.celebrant;
     const lx = lead ? (gx + toWX(lead.x)) / 2 : gx * 0.85;
     const lz = lead ? toWZ(lead.y) * 0.6 : 0;
-    const wide = { pos: [bx * 0.1, 70, 92], look: [bx * 0.14, 0, 1] };
-    const close = { pos: [lx - Math.sign(gx) * 14, 26, lz + 40], look: [lx, 1, lz] };
+    const wide = { pos: [bx * 0.08, 66, 90], look: [bx * 0.12, 0, 2.5] };
+    const close = { pos: [lx - Math.sign(gx) * 16, 22, lz + 36], look: [lx + Math.sign(gx) * 2, 1.2, lz] };
     const mix = (a, c) => a.map((v, i) => v + (c[i] - v) * k);
     return { pos: mix(wide.pos, close.pos), look: mix(wide.look, close.look), fov: 35 - 3 * k, focus: 0.5 };
   }
   if (match.phase === PHASE_FULLTIME) {
     const a = Math.sin(time * 0.05) * 0.35;
-    return { pos: [Math.sin(a) * 92, 70, Math.cos(a) * 92], look: [0, 0, 0], fov: 35, focus: 0.5 };
+    return { pos: [Math.sin(a) * 90, 66, Math.cos(a) * 90], look: [0, 0, 2.5], fov: 35, focus: 0.47 };
   }
   // Open play: the whole pitch from high in the stand, leaning a little toward the ball.
-  return { pos: [bx * 0.1, 70, 92], look: [bx * 0.14, 0, 1 + bz * 0.05], fov: 35, focus: 0.5 };
+  return { pos: [bx * 0.08, 66, 90], look: [bx * 0.12, 0, 2.5 + bz * 0.05], fov: 35, focus: 0.47 };
 }
 
 function poseRig(rig, p, match, time) {
@@ -235,7 +240,7 @@ function rigsFor(world, match) {
   for (const p of match.players) {
     const key = `${p.team}:${p.slot}`;
     if (!world.rigs.has(key)) {
-      const rig = buildPlayerRig(world.mats, p.team, p.role === 'keeper');
+      const rig = buildPlayerRig(world.mats, p.team, p.role === 'keeper', p.slot);
       world.scene.add(rig.root);
       world.rigs.set(key, rig);
     }
@@ -320,9 +325,10 @@ export function drawWorld3d(world, match, time, view = {}) {
     const cheer = team === (match.goalTeam ?? -1) ? match.roar : 0;
     for (const u of world.stadium.crowd[team]) {
       u.position.y = u.userData.baseY + Math.abs(Math.sin(time * 9 + u.userData.phase)) * 0.7 * cheer + Math.sin(time * 2 + u.userData.phase) * 0.05 * match.excitement;
-      u.rotation.y = u.userData.phase + time * 4 * cheer;
+      u.children[2].rotation.y = time * 4 * cheer;
     }
   }
+  for (const pool of world.stadium.puddles) pool.material.uniforms.uTime.value = time;
   const flash = match.weather ? match.weather.lightning : 0;
   world.ambient.intensity = 0.9 + flash * 1.6;
 
