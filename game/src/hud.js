@@ -1,9 +1,10 @@
 // The heads-up display: the scoreboard (a dark painted board, the score brush-lettered), the
 // clock and the possession bar, the announcements (GOAL! slams in with the scorer under it, a
 // save pops, a restart just fades), and the ticker of the match's events.
-import { PITCH, TEAMS, VIEW } from './config.js';
+import { PENALTY, PITCH, TEAMS, VIEW } from './config.js';
 import { FIELD, toScreenX, toScreenY } from './pitch.js';
 import { clockMinutes, possessionShare } from './match.js';
+import { humanRole } from './penalties.js';
 import { measureLettering, paintLettering } from './lettering.js';
 
 const easeOut = (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 5;
@@ -109,12 +110,12 @@ export function hexA(hex, a) {
  * a club-colour bar wipes under it and the scorer's name rises in; a save or the woodwork pops
  * in; a restart or the half only fades. Every one fades out over its last fifth of a second.
  */
-export function drawBanner(ctx, banner, team) {
+export function drawBanner(ctx, banner, team, netSide = team === 0 ? 1 : 0) {
   if (!banner) return;
   const e = banner.total - banner.t;
   const exit = banner.t < 0.2 ? banner.t / 0.2 : 1;
   // A goal's banner stands off to the side away from the net, so it never covers the celebration.
-  const cx = VIEW.width / 2 + (banner.kind === 'goal' ? (team === 0 ? -190 : 190) : 0);
+  const cx = VIEW.width / 2 + (banner.kind === 'goal' ? (netSide === 1 ? -190 : 190) : 0);
   ctx.save();
   if (banner.kind === 'goal') {
     const cy = VIEW.height / 2 - 70;
@@ -193,6 +194,11 @@ export function drawControlHints(ctx, match, open, charging) {
   const items = onBall
     ? [['SPACE', 'shoot', true], ['K', 'pass'], ['L', 'lob'], ['SHIFT', 'sprint']]
     : [['K', 'tackle'], ['Q', 'switch'], ['SHIFT', 'sprint']];
+  drawKeyLine(ctx, items, charging);
+}
+
+/** A line of keycaps and labels below the bottom touchline, right-aligned to the corner. */
+function drawKeyLine(ctx, items, charging) {
   const right = toScreenX(PITCH.length);
   const cy = (toScreenY(PITCH.width) + FIELD.y1) / 2 + 1;
   ctx.save();
@@ -230,3 +236,80 @@ export function drawControlHints(ctx, match, open, charging) {
 }
 
 export { roundRect };
+
+/**
+ * The shoot-out card under the scoreboard: a row of five kicks a side (more in sudden death),
+ * each a filled ball for a goal, a cross for a miss or a save, an empty ring still to come.
+ */
+export function drawShootout(ctx, match) {
+  const s = match.shootout;
+  if (!s) return;
+  const n = Math.max(PENALTY.kicks, s.kicks[0].length, s.kicks[1].length);
+  const gap = n > 7 ? 15 : 20;
+  const w = 120 + n * gap;
+  const cx = VIEW.width / 2;
+  const y = 70;
+  board(ctx, cx - w / 2, y, w, 52, 8);
+  ctx.textBaseline = 'middle';
+  for (const team of [0, 1]) {
+    const row = y + 15 + team * 22;
+    ctx.fillStyle = TEAMS[team].kit;
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(TEAMS[team].short, cx - w / 2 + 12, row + 0.5);
+    const goals = s.kicks[team].filter(Boolean).length;
+    ctx.fillStyle = CREAM;
+    ctx.font = 'bold 14px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(String(goals), cx + w / 2 - 12, row + 0.5);
+    for (let i = 0; i < n; i += 1) {
+      const x = cx - w / 2 + 56 + i * gap;
+      const kick = s.kicks[team][i];
+      const next = i === s.kicks[team].length && s.turn === team && s.stage !== 'done';
+      ctx.lineWidth = 2;
+      if (kick === true) {
+        ctx.fillStyle = TEAMS[team].kit;
+        ctx.beginPath();
+        ctx.arc(x, row, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = CREAM;
+        ctx.stroke();
+      } else if (kick === false) {
+        ctx.strokeStyle = '#ff7a59';
+        ctx.beginPath();
+        ctx.moveTo(x - 5, row - 5);
+        ctx.lineTo(x + 5, row + 5);
+        ctx.moveTo(x + 5, row - 5);
+        ctx.lineTo(x - 5, row + 5);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = next ? AMBER : 'rgba(255,241,208,0.35)';
+        ctx.beginPath();
+        ctx.arc(x, row, 5.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+/** What the person does on this kick, as one line of keycaps where the control hints sit. */
+export function drawPenaltyHints(ctx, match, charging) {
+  const s = match.shootout;
+  const role = humanRole(match);
+  if (!s || !role || (s.stage !== 'aim' && s.stage !== 'run' && s.stage !== 'setup')) return;
+  const items = role === 'taker'
+    ? [['W/S', 'aim'], ['SPACE', charging ? 'release to shoot' : 'hold for power', true]]
+    : [['W', 'hold to dive up'], ['S', 'hold to dive down']];
+  drawKeyLine(ctx, items, charging);
+}
+
+/** The REPLAY tag over the slowed-down seconds before a goal, and how to skip it. */
+export function drawReplayTag(ctx, time) {
+  board(ctx, 12, 12, 138, 36, 8);
+  ctx.fillStyle = `rgba(255,70,80,${0.6 + 0.4 * Math.sin(time * 6)})`;
+  ctx.beginPath();
+  ctx.arc(30, 30, 5, 0, Math.PI * 2);
+  ctx.fill();
+  paintLettering(ctx, 'REPLAY', 88, 31, 15, { fill: CREAM, shadow: null, seed: 9 });
+  drawKeyLine(ctx, [['SPACE', 'skip']], false);
+}

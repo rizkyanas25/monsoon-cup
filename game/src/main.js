@@ -1,13 +1,13 @@
 // Monsoon Cup: the game loop. It owns the screens (title, match, pause, full-time), steps the
 // match at a fixed rate, feeds the person's controls in, plays the sounds and draws each frame.
 import { STEP, VIEW } from './config.js';
-import { PHASE_FULLTIME, createMatch, stepMatch } from './match.js';
+import { PHASE_FULLTIME, PHASE_GOAL, PHASE_PENALTIES, PHASE_REPLAY, createMatch, replayFrame, stepMatch } from './match.js';
 import { createRenderer, drawScene } from './render.js';
 import { createCrowd } from './crowd.js';
-import { drawBanner, drawControlHints, drawControlledName, drawScoreboard, drawTicker } from './hud.js';
+import { drawBanner, drawControlHints, drawControlledName, drawPenaltyHints, drawReplayTag, drawScoreboard, drawShootout, drawTicker } from './hud.js';
 import { drawFullTime, drawPause, drawTitle } from './screens.js';
 import { createInput, endFrame, wasPressed } from './input.js';
-import { chargePower, createControls, readControls } from './controls.js';
+import { chargePower, createControls, readControls, readPenaltyControls } from './controls.js';
 import { createAudio } from './audio.js';
 import { buildShot } from './shots.js';
 import { toPitch } from './pitch.js';
@@ -78,6 +78,7 @@ function handleMenus() {
     if (wasPressed(input, 'Enter') || input.mouse.leftClick) startMatch();
     return;
   }
+  if (state.match.phase === PHASE_REPLAY && wasPressed(input, 'Space', 'Enter', 'KeyJ', 'KeyK')) state.match.replay.skip = true;
   if (wasPressed(input, 'KeyP', 'Escape')) state.screen = SCREEN_PAUSE;
   if (wasPressed(input, 'KeyH')) state.hints = !state.hints;
 }
@@ -87,12 +88,18 @@ function update(frameDt) {
   const match = state.match;
   if (state.screen === SCREEN_PAUSE) return;
   const human = state.screen === SCREEN_MATCH;
-  const control = human ? readControls(controls, input, match, frameDt) : null;
+  let control = null;
+  if (human && match.phase === PHASE_PENALTIES) control = { penalty: readPenaltyControls(controls, input, frameDt) };
+  else if (human && match.phase !== PHASE_REPLAY) control = readControls(controls, input, match, frameDt);
   state.accumulator = Math.min(state.accumulator + frameDt, 0.25);
   let first = true;
   while (state.accumulator >= STEP) {
     // The person's action is applied once, on the first step of the frame.
-    const stepControl = control && !first ? { ...control, action: null } : control;
+    let stepControl = control;
+    if (control && !first) {
+      stepControl = { ...control, action: null };
+      if (control.penalty) stepControl.penalty = { ...control.penalty, released: false };
+    }
     stepMatch(match, stepControl);
     first = false;
     state.accumulator -= STEP;
@@ -110,16 +117,21 @@ function draw(extra = {}) {
   const match = state.match;
   const title = state.screen === SCREEN_TITLE;
   const charge = title ? 0 : extra.power ?? (controls.charging ? chargePower(controls.charge) : 0);
-  drawScene(renderer, match, crowd, state.clock, { charge });
+  const replay = match.phase === PHASE_REPLAY;
+  const pens = match.phase === PHASE_PENALTIES;
+  drawScene(renderer, replay ? replayFrame(match) : match, crowd, state.clock, { charge });
   if (title) {
     drawTitle(ctx, state.difficulty, state.clock);
     return;
   }
   drawScoreboard(ctx, match);
-  drawControlledName(ctx, match.controlled, match);
-  if (match.phase !== PHASE_FULLTIME && match.phase !== 'goal') drawControlHints(ctx, match, state.hints, controls.charging);
-  if (match.phase !== PHASE_FULLTIME) drawTicker(ctx, match);
-  drawBanner(ctx, match.banner, match.goalTeam ?? 0);
+  if (replay) drawReplayTag(ctx, state.clock);
+  else drawControlledName(ctx, match.controlled, match);
+  if (pens) drawShootout(ctx, match);
+  if (pens) drawPenaltyHints(ctx, match, controls.charging);
+  else if (!replay && match.phase !== PHASE_FULLTIME && match.phase !== PHASE_GOAL) drawControlHints(ctx, match, state.hints, controls.charging);
+  if (!pens && !replay && match.phase !== PHASE_FULLTIME) drawTicker(ctx, match);
+  drawBanner(ctx, match.banner, match.goalTeam ?? 0, pens ? 1 : undefined);
   if (match.phase === PHASE_FULLTIME) drawFullTime(ctx, match, state.clock);
   if (state.screen === SCREEN_PAUSE) drawPause(ctx);
 }

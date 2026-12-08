@@ -192,7 +192,8 @@ export function drawFullTime(ctx, match, time) {
   dim(ctx, 0.7);
   const cx = VIEW.width / 2;
   const [a, b] = match.score;
-  const winner = a === b ? null : a > b ? 0 : 1;
+  const pens = match.shootout && match.shootout.winner !== null ? match.shootout : null;
+  const winner = a !== b ? (a > b ? 0 : 1) : pens ? pens.winner : null;
   paintLettering(ctx, 'FULL-TIME', cx, 104, 28, { fill: AMBER, seed: 41 });
   paintLettering(ctx, `${a} - ${b}`, cx, 178, 76, { fill: CREAM, outline: '#0c0a08', seed: 7, weight: 1.3 });
   ctx.textBaseline = 'middle';
@@ -205,7 +206,12 @@ export function drawFullTime(ctx, match, time) {
   ctx.textAlign = 'center';
   ctx.font = '700 22px system-ui, sans-serif';
   ctx.fillStyle = winner === null ? INK : TEAMS[winner].kit;
-  ctx.fillText(winner === null ? 'Honours even in the rain. The cup is shared.' : `${TEAMS[winner].name} lift the Monsoon Cup!`, cx, 248);
+  let verdict = winner === null ? 'Honours even in the rain. The cup is shared.' : `${TEAMS[winner].name} lift the Monsoon Cup!`;
+  if (pens) {
+    const [pa, pb] = pens.kicks.map((k) => k.filter(Boolean).length);
+    verdict = `${TEAMS[winner].name} lift the Monsoon Cup, ${Math.max(pa, pb)}-${Math.min(pa, pb)} on penalties!`;
+  }
+  ctx.fillText(verdict, cx, 248);
 
   // The cup on the left, the statistics in the middle, the player of the match on the right.
   drawTrophy(ctx, 250, 400, winner === null ? [TEAMS[0].kit, TEAMS[1].kit] : [TEAMS[winner].kit, TEAMS[winner].kit]);

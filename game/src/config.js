@@ -36,6 +36,31 @@ export const MATCH = {
   setPieceDelay: 1.0,
 };
 
+/**
+ * A level match goes to penalties: five each at the Kites' end, then sudden death. aimWidth is
+ * how far either side of the middle a full aim goes (the posts stand at 3.8 m, so a greedy
+ * aim goes wide); the keeper's reach shrinks against a harder strike.
+ */
+export const PENALTY = {
+  kicks: 5,
+  setupSeconds: 1.1,
+  runSeconds: 0.38,
+  resultSeconds: 1.7,
+  aimWidth: 4.4,
+  aimSpeed: 1.5,
+  diveWidth: 2.2,
+  reach: 0.85,
+  standingReach: 0.9,
+};
+
+/** After a goal, the last seconds before it play again slowly, from a closer camera. */
+export const REPLAY = {
+  seconds: 3.2,
+  after: 0.5,
+  speed: 0.45,
+  zoom: 1.5,
+};
+
 export const BALL = {
   radius: 0.34,
   groundFriction: 5.2,

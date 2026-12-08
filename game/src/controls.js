@@ -84,3 +84,26 @@ export function readControls(controls, input, match, frameDt) {
 
   return { wx: move.x * speed, wy: move.y * speed, sprint, action };
 }
+
+/**
+ * The shoot-out's controls. Taking a kick: up or down slides the aim along the goal line, the
+ * shot key held builds power and its release strikes. Keeping goal: up or down held as the kick
+ * is struck dives that way; nothing held stands tall in the middle.
+ */
+export function readPenaltyControls(controls, input, frameDt) {
+  const aimDir = (isDown(input, 'KeyS', 'ArrowDown') ? 1 : 0) - (isDown(input, 'KeyW', 'ArrowUp') ? 1 : 0);
+  const held = isDown(input, 'KeyJ', 'Space');
+  let released = false;
+  let power = 0;
+  if (held) {
+    if (!controls.charging) controls.charge = 0;
+    controls.charging = true;
+    controls.charge += frameDt;
+  } else if (controls.charging) {
+    released = true;
+    power = chargePower(controls.charge);
+    controls.charging = false;
+    controls.charge = 0;
+  }
+  return { aimDir, charging: controls.charging, power, released };
+}

@@ -1,13 +1,15 @@
-// The match: phases (kick-off, open play, goal, set piece, half-time, full-time), the clock and
+// The match: phases (kick-off, open play, goal, replay, set piece, half-time, penalties,
+// full-time), the clock and
 // score, who has the ball, tackles and saves, the restarts after the ball goes out, and the
 // statistics the full-time screen shows. One call to stepMatch advances it by STEP seconds.
-import { BALL, DIFFICULTY, GOALKEEPER, MATCH, PITCH, PLAYER, STEP, TEAMS, inPuddle } from './config.js';
+import { BALL, DIFFICULTY, GOALKEEPER, MATCH, PITCH, PLAYER, REPLAY, STEP, TEAMS, inPuddle } from './config.js';
 import { OUT_END, OUT_GOAL, OUT_SIDE, createBall, placeBall, stepBall } from './ball.js';
 import { aiIntent, chooseChasers } from './ai.js';
 import { attackDir, canControl, carryBall, firstTouchChance, createPlayers, homeSpot, keeperInHands, separatePlayers, steerPlayer } from './players.js';
 import { createRandom } from './random.js';
 import { clamp, dist } from './vec.js';
 import { createFx, shake, skid, splash, spray, stepFx } from './fx.js';
+import { startShootout, stepShootout } from './penalties.js';
 
 export const PHASE_KICKOFF = 'kickoff';
 export const PHASE_PLAY = 'play';
@@ -15,6 +17,8 @@ export const PHASE_GOAL = 'goal';
 export const PHASE_SETPIECE = 'setpiece';
 export const PHASE_HALFTIME = 'halftime';
 export const PHASE_FULLTIME = 'fulltime';
+export const PHASE_REPLAY = 'replay';
+export const PHASE_PENALTIES = 'penalties';
 
 /**
  * A new match. humanTeam is 0 (the person plays the Herons) or null (the computer plays both,
@@ -49,6 +53,9 @@ export function createMatch({ seed = 7, humanTeam = 0, difficulty = 'normal' } =
     pendingAction: null,
     scorePop: null,
     steps: 0,
+    tape: [],
+    replay: null,
+    shootout: null,
     onShot: null,
     onPass: null,
   };
@@ -90,6 +97,8 @@ function logEvent(match, text) {
 export function setupKickoff(match, team) {
   match.kickoffTeam = team;
   match.phase = PHASE_KICKOFF;
+  match.tape = [];
+  match.replay = null;
   match.phaseTime = 0;
   placeBall(match.ball, PITCH.length / 2, PITCH.width / 2);
   for (const p of match.players) {
@@ -151,6 +160,7 @@ function giveBall(match, player) {
 
 function awardSetPiece(match, team, kind, x, y) {
   match.phase = PHASE_SETPIECE;
+  match.tape = [];
   match.phaseTime = 0;
   placeBall(match.ball, x, y);
   // The nearest player of the team taking it walks to the ball.
@@ -375,6 +385,7 @@ export function stepMatch(match, control) {
   if (control && !control.action && match.pendingAction) control = { ...control, action: match.pendingAction };
   match.pendingAction = null;
   match.steps += 1;
+  if (match.phase === PHASE_PLAY || (match.phase === PHASE_GOAL && match.phaseTime < REPLAY.after)) record(match);
   stepFx(match.fx, dt);
   if (match.scorePop) match.scorePop.t += dt;
   match.phaseTime += dt;
@@ -403,7 +414,21 @@ export function stepMatch(match, control) {
     holdInNet(match.ball, match.goalTeam);
     celebrate(match, dt);
     wetFeet(match);
-    if (match.phaseTime > MATCH.goalPauseSeconds) setupKickoff(match, 1 - match.goalTeam);
+    if (match.phaseTime > MATCH.goalPauseSeconds) {
+      if (match.tape.length * 2 * STEP > 1.2) startReplay(match);
+      else setupKickoff(match, 1 - match.goalTeam);
+    }
+    return;
+  }
+  if (match.phase === PHASE_REPLAY) {
+    const r = match.replay;
+    // Real speed up to the last second before the goal, then slow.
+    r.t += dt * (r.t < r.goalAt - 1 ? 1 : REPLAY.speed);
+    if (r.skip || r.t >= r.frames.length * 2 * STEP) setupKickoff(match, 1 - match.goalTeam);
+    return;
+  }
+  if (match.phase === PHASE_PENALTIES) {
+    stepShootout(match, control ? control.penalty ?? null : null, dt, SHOOTOUT_HOOKS);
     return;
   }
 
@@ -490,6 +515,13 @@ export function stepMatch(match, control) {
       match.phaseTime = 0;
       say(match, 'HALF-TIME', 2.5);
       logEvent(match, `Half-time ${match.score[0]}-${match.score[1]}`);
+    } else if (match.score[0] === match.score[1]) {
+      // Level after ninety: the cup is settled from the spot.
+      logEvent(match, `Full-time ${match.score[0]}-${match.score[1]}, penalties`);
+      match.phase = PHASE_PENALTIES;
+      match.phaseTime = 0;
+      startShootout(match);
+      say(match, 'PENALTIES!', 2, 'event', 'Five each, then sudden death');
     } else {
       match.phase = PHASE_FULLTIME;
       match.phaseTime = 0;
@@ -498,8 +530,65 @@ export function stepMatch(match, control) {
   }
 }
 
+const SHOOTOUT_HOOKS = {
+  say,
+  logEvent,
+  holdInNet,
+  finish(match, winner) {
+    const [a, b] = match.shootout.kicks.map((k) => k.filter(Boolean).length);
+    logEvent(match, `${TEAMS[winner].short} win ${Math.max(a, b)}-${Math.min(a, b)} on penalties`);
+    match.phase = PHASE_FULLTIME;
+    match.phaseTime = 0;
+    match.controlled = null;
+    match.sounds.push({ kind: 'whistle', long: true });
+  },
+};
+
+/**
+ * The replay tape: every other step of open play (and the moment after a goal), each frame a
+ * copy of the players and the ball, so the seconds before a goal can be shown again.
+ */
+function record(match) {
+  if (match.steps % 2) return;
+  const players = match.players.map((p) => ({ ...p }));
+  const owner = match.ball.owner ? players[match.players.indexOf(match.ball.owner)] : null;
+  match.tape.push({ players, ball: { ...match.ball, owner, trail: match.ball.trail.slice() } });
+  const keep = Math.round((REPLAY.seconds + REPLAY.after) / (2 * STEP));
+  if (match.tape.length > keep) match.tape.shift();
+}
+
+/** Starts the replay of the tape, with a camera that follows the ball smoothly. */
+function startReplay(match) {
+  const frames = match.tape;
+  const cams = frames.map((_, i) => {
+    let x = 0;
+    let y = 0;
+    let n = 0;
+    for (let j = Math.max(0, i - 18); j <= Math.min(frames.length - 1, i + 18); j += 1) {
+      x += frames[j].ball.x;
+      y += frames[j].ball.y;
+      n += 1;
+    }
+    return { x: x / n, y: y / n };
+  });
+  const goalAt = Math.max(0, frames.length * 2 * STEP - REPLAY.after);
+  match.replay = { frames, cams, t: 0, goalAt, skip: false };
+  match.tape = [];
+  match.phase = PHASE_REPLAY;
+  match.phaseTime = 0;
+  match.banner = null;
+}
+
+/** What the replay shows now: the match with the players and ball of the current frame. */
+export function replayFrame(match) {
+  const r = match.replay;
+  const i = Math.min(r.frames.length - 1, Math.floor(r.t / (2 * STEP)));
+  const f = r.frames[i];
+  return { ...match, players: f.players, ball: f.ball, controlled: null, celebrant: null, replayCam: r.cams[i] };
+}
+
 /** After a goal the net catches the ball: it stays between the posts, behind the line. */
-function holdInNet(ball, scorerTeam) {
+export function holdInNet(ball, scorerTeam) {
   const top = (PITCH.width - PITCH.goalWidth) / 2 + 0.3;
   const bottom = top + PITCH.goalWidth - 0.6;
   const back = scorerTeam === 0 ? PITCH.length + PITCH.goalDepth - 0.4 : -PITCH.goalDepth + 0.4;

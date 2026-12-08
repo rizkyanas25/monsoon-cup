@@ -1,11 +1,12 @@
-// The screenshot scenes behind ?shot=attack|strike|goal|end|title. Each plays a real match
+// The screenshot scenes behind ?shot=attack|strike|goal|replay|pens|end|title. Each plays a real match
 // forward from a seed with the computer on both sides (the same rules and AI the person plays
 // against) until the moment the scene wants, so the same seed always gives the same frame.
 import { MATCH, PITCH, STEP } from './config.js';
-import { PHASE_FULLTIME, PHASE_GOAL, PHASE_PLAY, createMatch, stepMatch } from './match.js';
+import { PHASE_FULLTIME, PHASE_GOAL, PHASE_PENALTIES, PHASE_PLAY, PHASE_REPLAY, createMatch, stepMatch } from './match.js';
 import { targetGoal } from './players.js';
 
-const LIMIT = (MATCH.halfSeconds * 2 + 60) / STEP;
+// A match's own time, plus room for the pauses: goals and their replays, restarts, a shoot-out.
+const LIMIT = (MATCH.halfSeconds * 2 + 420) / STEP;
 
 /** Steps the match until test(match) holds, or the limit passes. */
 function playUntil(match, test, limit = LIMIT) {
@@ -56,6 +57,19 @@ export function buildShot(name, seed) {
   }
   if (name === 'goal') {
     playUntil(match, (m) => m.phase === PHASE_GOAL && m.score[0] + m.score[1] >= 1 && m.phaseTime > 1.8);
+    return { match };
+  }
+  if (name === 'replay') {
+    // The slowed seconds before the first goal, the scorer about to strike.
+    playUntil(match, (m) => m.phase === PHASE_REPLAY && m.replay.t > m.replay.goalAt - 0.55);
+    return { match };
+  }
+  if (name === 'pens') {
+    // A level match settled from the spot: a Herons taker lining up, the card half filled.
+    playUntil(match, (m) => {
+      const s = m.shootout;
+      return m.phase === PHASE_PENALTIES && s.stage === 'aim' && s.turn === 0 && s.kicks[0].length >= 3 && s.t > 0.5;
+    });
     return { match };
   }
   if (name === 'end') {

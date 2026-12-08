@@ -1,6 +1,6 @@
 [
-  { "name": "1-title.jpg", "query": "?shot=title&seed=3" },
-  { "name": "2-strike.jpg", "query": "?shot=strike&seed=2" },
-  { "name": "3-goal.jpg", "query": "?shot=goal&seed=5" },
-  { "name": "4-fulltime.jpg", "query": "?shot=end&seed=6" }
+  { "name": "1-match.jpg", "query": "?shot=strike&seed=2" },
+  { "name": "2-goal.jpg", "query": "?shot=goal&seed=5" },
+  { "name": "3-penalties.jpg", "query": "?shot=pens&seed=21" },
+  { "name": "4-fulltime.jpg", "query": "?shot=end&seed=4" }
 ]
