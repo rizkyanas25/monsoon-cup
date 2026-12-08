@@ -26,6 +26,7 @@ const CONTROLS = [
   ['T · M', 'change shape · mentality'],
   ['FLOW', '3 passes in a row: a harder next shot'],
   ['P · H', 'pause · show or hide the keys'],
+  ['Pad', 'A pass · X shoot · B lob · Y switch'],
 ];
 
 function keycap(ctx, label, x, y) {
@@ -88,8 +89,8 @@ export function drawTitle(ctx, difficulty, time) {
 
   // How to play, on a board to the right.
   const px = 836;
-  const py = 100;
-  board(ctx, px, py, 400, 510, 12, 0.9);
+  const py = 80;
+  board(ctx, px, py, 420, 550, 12, 0.9);
   paintLettering(ctx, 'HOW TO PLAY', px + 26, py + 40, 22, { align: 'left', fill: AMBER, shadow: null, seed: 17 });
   CONTROLS.forEach(([key, what], i) => {
     const y = py + 90 + i * 40;
@@ -101,14 +102,39 @@ export function drawTitle(ctx, difficulty, time) {
   });
 }
 
-export function drawPause(ctx) {
-  dim(ctx, 0.55);
-  paintLettering(ctx, 'PAUSED', VIEW.width / 2, VIEW.height / 2 - 24, 60, { fill: CREAM, seed: 3 });
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '600 16px system-ui, sans-serif';
-  ctx.fillStyle = INK;
-  ctx.fillText('P or Esc to play on · R to restart', VIEW.width / 2, VIEW.height / 2 + 40);
+/**
+ * The pause menu: play on, restart (it asks first, so a stray key never throws a match away), back
+ * to the title, and every control, so help is one key away in the middle of a match.
+ */
+export function drawPause(ctx, confirmRestart = false) {
+  dim(ctx, 0.62);
+  const cx = VIEW.width / 2;
+  paintLettering(ctx, 'PAUSED', cx, 96, 56, { fill: CREAM, seed: 3 });
+  const menu = [
+    ['P · Esc', 'play on'],
+    ['R', confirmRestart ? 'press R again to restart: this match is lost' : 'restart the match'],
+    ['Q', 'back to the title'],
+  ];
+  board(ctx, cx - 250, 150, 500, 130, 12, 0.92);
+  menu.forEach(([key, what], i) => {
+    const y = 182 + i * 34;
+    keycap(ctx, key, cx - 120, y);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = i === 1 && confirmRestart ? '#ff9a7a' : INK;
+    ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillText(what, cx - 104, y - 1);
+  });
+  board(ctx, cx - 250, 296, 500, 32 + CONTROLS.length * 28, 12, 0.85);
+  CONTROLS.forEach(([key, what], i) => {
+    const y = 318 + i * 28;
+    keycap(ctx, key, cx - 120, y);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillText(what, cx - 104, y - 1);
+  });
 }
 
 /** The Monsoon Cup itself: a battered gold cup with the winners' ribbons, wet with rain. */
@@ -286,6 +312,6 @@ export function drawFullTime(ctx, match, time) {
   }
   ctx.textAlign = 'center';
   ctx.globalAlpha = 0.8 + 0.2 * Math.sin(time * 3.2);
-  paintLettering(ctx, 'PRESS ENTER FOR A REMATCH', cx, 648, 18, { fill: CREAM, seed: 5 });
+  paintLettering(ctx, 'ENTER FOR A REMATCH · ESC FOR THE TITLE', cx, 648, 18, { fill: CREAM, seed: 5 });
   ctx.globalAlpha = 1;
 }

@@ -265,7 +265,7 @@ const PUDDLE_FRAG = `
     vec3 view = normalize(cameraPosition - vWorld);
     // The sky it mirrors: deep navy, lifting toward the horizon at grazing angles.
     float graze = 1.0 - clamp(view.y, 0.0, 1.0);
-    vec3 col = mix(vec3(0.17, 0.26, 0.4), vec3(0.3, 0.42, 0.58), floor(graze * 3.0 + 0.4) / 3.0);
+    vec3 col = mix(vec3(0.22, 0.33, 0.48), vec3(0.32, 0.45, 0.6), floor(graze * 3.0 + 0.4) / 3.0);
     // Shallow water near the edge shows a little mud through it.
     col = mix(col, vec3(0.12, 0.095, 0.07), smoothstep(0.62, 0.9, r) * 0.55);
     // Lamp glints: the reflection of each lamp, quantised into a hard toon highlight.
@@ -274,7 +274,7 @@ const PUDDLE_FRAG = `
       vec3 l = normalize(uLamps[i] - vWorld);
       float d = max(dot(reflect(-l, n), view), 0.0);
       // A soft warm sheen where the lamp's glow lies on the water, then the hard glint.
-      col += vec3(0.9, 0.62, 0.32) * step(0.25, pow(d, 10.0)) * 0.16;
+      col += vec3(0.9, 0.62, 0.32) * step(0.2, pow(d, 6.0)) * 0.2;
       col += vec3(1.0, 0.86, 0.6) * step(0.45, pow(d, 90.0)) * 0.8;
     }
     // Rain rings: one drop per cell, its ring widening and fading on a loop.

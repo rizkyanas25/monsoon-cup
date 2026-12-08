@@ -98,6 +98,8 @@ export function createWorld3d(canvas, dpr = 1, { keepImage = false } = {}) {
   // The ball, its shadow, and a trail of fading beads behind a fast one.
   const ball = addMesh(mats, scene, new THREE.SphereGeometry(BALL.radius * 1.75, 16, 14), '#fffef4', { outline: 0.08 });
   const ballShadow = addMesh(mats, scene, new THREE.CircleGeometry(0.7, 16), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.4, depthWrite: false }), { rx: -Math.PI / 2, cast: false, receive: false });
+  // A pale ring on the grass under the ball, so it is found at a glance among 22 players.
+  const ballRing = addMesh(mats, scene, new THREE.RingGeometry(0.95, 1.25, 28), new THREE.MeshBasicMaterial({ color: '#fff3c4', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }), { rx: -Math.PI / 2, cast: false, receive: false });
   const beadGeo = new THREE.SphereGeometry(0.42, 10, 8);
   const trail = [];
   for (let i = 0; i < TRAIL; i += 1) {
@@ -164,7 +166,7 @@ export function createWorld3d(canvas, dpr = 1, { keepImage = false } = {}) {
   postScene.add(quad);
 
   return {
-    renderer, scene, camera, mats, stadium, ambient, ball, ballShadow, trail, ring, ringMat, chargeRing, chargeMat, marker, aim,
+    renderer, scene, camera, mats, stadium, ambient, ball, ballShadow, ballRing, trail, ring, ringMat, chargeRing, chargeMat, marker, aim,
     rigs: new Map(), post: { sceneRT, blurA, blurB, blurX, blurY, grade, postScene, postCam, quad },
     cam: { pos: new THREE.Vector3(0, 64, 88), look: new THREE.Vector3(0, 0, -2), fov: 31, focus: 0.48 }, lastTime: null,
   };
@@ -191,7 +193,7 @@ function cameraTarget(match, time) {
     const lead = match.celebrant;
     const lx = lead ? (gx + toWX(lead.x)) / 2 : gx * 0.85;
     const lz = lead ? toWZ(lead.y) * 0.6 : 0;
-    const wide = { pos: [bx * 0.08, 66, 90], look: [bx * 0.12, 0, 2.5] };
+    const wide = { pos: [bx * 0.08, 58, 80], look: [bx * 0.12, 0, 5] };
     const close = { pos: [lx - Math.sign(gx) * 16, 22, lz + 36], look: [lx - Math.sign(gx) * 7, 1.2, lz + 2] };
     const mix = (a, c) => a.map((v, i) => v + (c[i] - v) * k);
     return { pos: mix(wide.pos, close.pos), look: mix(wide.look, close.look), fov: 35 - 3 * k, focus: 0.5 };
@@ -201,7 +203,7 @@ function cameraTarget(match, time) {
     return { pos: [Math.sin(a) * 90, 66, Math.cos(a) * 90], look: [0, 0, 2.5], fov: 35, focus: 0.47 };
   }
   // Open play: the whole pitch from high in the stand, leaning a little toward the ball.
-  return { pos: [bx * 0.08, 66, 90], look: [bx * 0.12, 0, 2.5 + bz * 0.05], fov: 35, focus: 0.47 };
+  return { pos: [bx * 0.08, 58, 80], look: [bx * 0.12, 0, 5 + bz * 0.05], fov: 37, focus: 0.5 };
 }
 
 function poseRig(rig, p, match, time) {
@@ -271,6 +273,9 @@ export function drawWorld3d(world, match, time, view = {}) {
   world.ball.rotation.set(b.x * 1.3, 0, -b.y * 1.3);
   world.ballShadow.position.set(toWX(b.x), 0.04, toWZ(b.y));
   world.ballShadow.material.opacity = Math.max(0.12, 0.42 - b.z * 0.05);
+  world.ballRing.position.set(toWX(b.x), 0.05, toWZ(b.y));
+  world.ballRing.scale.setScalar(1 + 0.12 * Math.sin(time * 6));
+  world.ballRing.visible = match.phase !== PHASE_PENALTIES;
   const speed = Math.hypot(b.vx, b.vy);
   const show = clamp((speed - 9) / 8, 0, 1);
   const n = b.trail.length;

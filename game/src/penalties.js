@@ -161,7 +161,7 @@ function settle(match, outcome, hooks) {
     match.goalTeam = s.turn;
     match.roar = 0.7;
     if (outcome === 'saved') {
-      s.keeper.saves = (s.keeper.saves ?? 0) + 1;
+      s.keeper.shootoutSaves = (s.keeper.shootoutSaves ?? 0) + 1;
       shake(match.fx, 3, 0.2);
     }
   }

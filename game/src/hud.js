@@ -84,10 +84,10 @@ export function drawScoreboard(ctx, match) {
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 18px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'left';
-  ctx.fillText(`${String(clockMinutes(match)).padStart(2, '0')}'`, cx + 84, y + 23);
+  ctx.fillText(`${clockMinutes(match)}'`, cx + 84, y + 23);
   ctx.fillStyle = '#b9ab90';
   ctx.font = '700 11px system-ui, sans-serif';
-  ctx.fillText(match.half === 1 ? '1H' : '2H', cx + 130, y + 23);
+  ctx.fillText(match.half === 1 ? '1ST' : '2ND', cx + 126, y + 23);
 }
 
 /** '#rrggbb' with an alpha, for gradients in a club colour. */
@@ -349,4 +349,38 @@ export function drawTacticsCard(ctx, match, team = 0) {
   ctx.stroke();
   ctx.fillStyle = '#9fc4ff';
   ctx.fillText(weather, cx + 34, y + 0.5);
+}
+
+/** The controlled player's stamina, a slim bar at their feet: amber, coral once they tire. */
+export function drawStamina(ctx, x, y, stamina) {
+  const w = 34;
+  ctx.fillStyle = 'rgba(12,10,8,0.75)';
+  roundRect(ctx, x - w / 2 - 2, y - 2, w + 4, 7, 3);
+  ctx.fill();
+  ctx.fillStyle = stamina > 0.3 ? AMBER : '#ff7a59';
+  roundRect(ctx, x - w / 2, y, Math.max(2, w * stamina), 3, 1.5);
+  ctx.fill();
+}
+
+/**
+ * A one-time tip, bottom centre: shown the first time a mechanic comes up in play (tactics, flow,
+ * the shoot-out, a squall), never blocking the game, and gone after a few seconds.
+ */
+export function drawTip(ctx, tip) {
+  if (!tip || tip.t <= 0) return;
+  const alpha = Math.min(1, tip.t / 0.4, (tip.total - tip.t) / 0.25);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.font = '700 14px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(tip.text).width + 64;
+  const x = VIEW.width / 2;
+  const y = VIEW.height - 190;
+  board(ctx, x - w / 2, y - 18, w, 36, 10);
+  ctx.fillStyle = '#7ef0b0';
+  ctx.fillRect(x - w / 2 + 12, y - 8, 4, 16);
+  ctx.fillStyle = CREAM;
+  ctx.fillText(tip.text, x + 6, y + 0.5);
+  ctx.restore();
 }

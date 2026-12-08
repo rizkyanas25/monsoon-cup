@@ -5,9 +5,9 @@ import { PHASE_FULLTIME, PHASE_GOAL, PHASE_PENALTIES, PHASE_REPLAY, createMatch,
 import { createRenderer, drawOverlay, drawOwnerTag, drawScene } from './render.js';
 import { createWorld3d, drawWorld3d, projectToScreen } from './render3d.js';
 import { createCrowd } from './crowd.js';
-import { drawBanner, drawTacticsCard, drawControlHints, drawPenaltyHints, drawReplayTag, drawScoreboard, drawShootout, drawTicker } from './hud.js';
+import { drawBanner, drawStamina, drawTacticsCard, drawTip, drawControlHints, drawPenaltyHints, drawReplayTag, drawScoreboard, drawShootout, drawTicker } from './hud.js';
 import { drawFullTime, drawPause, drawTitle } from './screens.js';
-import { createInput, endFrame, wasPressed } from './input.js';
+import { createInput, endFrame, pollGamepad, wasPressed } from './input.js';
 import { chargePower, createControls, readControls, readPenaltyControls } from './controls.js';
 import { createAudio } from './audio.js';
 import { buildShot } from './shots.js';
@@ -47,7 +47,41 @@ const state = {
   clock: 0,
   accumulator: 0,
   seed: 1,
+  confirmRestart: false,
+  tip: null,
 };
+
+// One-time tips, each shown the first time its moment comes up in play, remembered across visits.
+const TIPS = {
+  tactics: 'T changes your shape, M your mentality: HIGH PRESS wins the ball back higher up.',
+  flow: 'FLOW! Three passes in a row: your next shot flies harder and curls.',
+  pens: 'Shoot-out! W/S aims along the line, hold SPACE for power. In goal, hold W or S to dive.',
+  squall: 'SQUALL: the wind is up and bends long balls. Keep it on the grass.',
+};
+const seenTips = new Set();
+try {
+  for (const k of JSON.parse(localStorage.getItem('monsoon-tips') ?? '[]')) seenTips.add(k);
+} catch {
+  // Storage can be blocked (private mode); tips then show once per visit.
+}
+function showTip(key) {
+  if (seenTips.has(key) || (state.tip && state.tip.t > 0)) return;
+  seenTips.add(key);
+  try {
+    localStorage.setItem('monsoon-tips', JSON.stringify([...seenTips]));
+  } catch {
+    // As above: the tip still shows, it just is not remembered.
+  }
+  state.tip = { text: TIPS[key], t: 5.5, total: 5.5 };
+}
+
+/** Back to the title screen, with a fresh attract match behind it. */
+function goToTitle() {
+  state.screen = SCREEN_TITLE;
+  state.confirmRestart = false;
+  state.tip = null;
+  state.match = createMatch({ seed: Math.floor(state.clock * 1000) + 1, humanTeam: null });
+}
 
 /** Scales the 1280x720 canvas to fit the window, letterboxed. */
 function fit() {
@@ -82,12 +116,21 @@ function handleMenus() {
     return;
   }
   if (state.screen === SCREEN_PAUSE) {
-    if (wasPressed(input, 'KeyP', 'Escape')) state.screen = SCREEN_MATCH;
-    if (wasPressed(input, 'KeyR')) startMatch();
+    if (wasPressed(input, 'KeyP', 'Escape')) {
+      state.screen = SCREEN_MATCH;
+      state.confirmRestart = false;
+    } else if (wasPressed(input, 'KeyR')) {
+      // A restart throws the match away, so it takes a second press to confirm.
+      if (state.confirmRestart) {
+        state.confirmRestart = false;
+        startMatch();
+      } else state.confirmRestart = true;
+    } else if (wasPressed(input, 'KeyQ')) goToTitle();
     return;
   }
   if (state.match.phase === PHASE_FULLTIME) {
     if (wasPressed(input, 'Enter') || input.mouse.leftClick) startMatch();
+    else if (wasPressed(input, 'Escape')) goToTitle();
     return;
   }
   if (state.match.phase === PHASE_REPLAY && wasPressed(input, 'Space', 'Enter', 'KeyJ', 'KeyK')) state.match.replay.skip = true;
@@ -120,6 +163,15 @@ function update(frameDt) {
     first = false;
     state.accumulator -= STEP;
   }
+  if (human && !shotName) {
+    // The moments that earn a tip, the first time each comes up.
+    const tac = match.tactics?.[match.humanTeam];
+    if (match.phase === PHASE_PENALTIES) showTip('pens');
+    else if (tac?.flowReady) showTip('flow');
+    else if (match.weather?.mode === 'squall') showTip('squall');
+    else if (match.time > 4) showTip('tactics');
+    if (state.tip) state.tip.t -= frameDt;
+  }
   for (const sound of match.sounds) audio.play(sound);
   if (match.sounds.some((s) => s.kind === 'roar')) status.textContent = `Goal! ${match.score[0]} to ${match.score[1]}.`;
   match.sounds.length = 0;
@@ -139,6 +191,11 @@ function draw(extra = {}) {
   if (world) {
     drawWorld3d(world, shown, state.clock, { charge, snap: !!shotName });
     drawOverlay(renderer, state.clock, match.weather ? 0.62 * WEATHER_MODES[match.weather.mode].rainScale : 1);
+    const c = shown.controlled;
+    if (c && !title && !replay && match.phase !== PHASE_PENALTIES && match.phase !== PHASE_FULLTIME) {
+      const feet = projectToScreen(world, c.x, c.y, 0);
+      if (feet.visible) drawStamina(ctx, feet.x, feet.y + 16, c.stamina);
+    }
     const owner = shown.ball.owner;
     if (owner && !title && !replay && match.phase !== PHASE_GOAL && match.phase !== PHASE_PENALTIES) {
       const at = projectToScreen(world, owner.x, owner.y, 4.4);
@@ -162,7 +219,8 @@ function draw(extra = {}) {
   if (!pens && !replay && match.phase !== PHASE_FULLTIME) drawTicker(ctx, match);
   drawBanner(ctx, match.banner, match.goalTeam ?? 0, pens ? 1 : undefined);
   if (match.phase === PHASE_FULLTIME) drawFullTime(ctx, match, state.clock);
-  if (state.screen === SCREEN_PAUSE) drawPause(ctx);
+  if (state.screen === SCREEN_MATCH && !replay) drawTip(ctx, state.tip);
+  if (state.screen === SCREEN_PAUSE) drawPause(ctx, state.confirmRestart);
 }
 
 if (shotName) {
@@ -181,6 +239,7 @@ if (shotName) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     state.clock += dt;
+    pollGamepad(input);
     update(dt);
     draw();
     endFrame(input);

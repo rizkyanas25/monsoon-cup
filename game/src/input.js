@@ -68,3 +68,49 @@ export function endFrame(input) {
 export const isDown = (input, ...codes) => codes.some((c) => input.down.has(c));
 export const wasPressed = (input, ...codes) => codes.some((c) => input.pressed.has(c));
 export const wasReleased = (input, ...codes) => codes.some((c) => input.released.has(c));
+
+// A standard-mapping gamepad drives the same key codes the keyboard does, so every screen and
+// control reads one set of inputs: stick or d-pad to run, A pass (and confirm), X shoot, B lob,
+// Y switch, RB/RT sprint, LB shape, LT mentality, Start pause, Back key hints.
+const PAD_BUTTONS = [
+  [0, ['KeyK', 'Enter']],
+  [1, ['KeyL']],
+  [2, ['KeyJ']],
+  [3, ['KeyQ']],
+  [4, ['KeyT']],
+  [5, ['ShiftLeft']],
+  [6, ['KeyM']],
+  [7, ['ShiftLeft']],
+  [8, ['KeyH']],
+  [9, ['KeyP']],
+];
+const padHeld = new Set();
+
+/** Reads the first connected gamepad into the input's key state; call once per frame. */
+export function pollGamepad(input) {
+  const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+  const pad = Array.from(pads).find((p) => p && p.connected);
+  const now = new Set();
+  if (pad) {
+    const btn = (i) => pad.buttons[i] && pad.buttons[i].pressed;
+    const ax = pad.axes[0] ?? 0;
+    const ay = pad.axes[1] ?? 0;
+    if (ax < -0.4 || btn(14)) now.add('KeyA');
+    if (ax > 0.4 || btn(15)) now.add('KeyD');
+    if (ay < -0.4 || btn(12)) now.add('KeyW');
+    if (ay > 0.4 || btn(13)) now.add('KeyS');
+    for (const [i, codes] of PAD_BUTTONS) if (btn(i)) for (const c of codes) now.add(c);
+  }
+  for (const c of now) {
+    if (!padHeld.has(c) && !input.down.has(c)) input.pressed.add(c);
+    input.down.add(c);
+  }
+  for (const c of padHeld) {
+    if (!now.has(c)) {
+      input.down.delete(c);
+      input.released.add(c);
+    }
+  }
+  padHeld.clear();
+  for (const c of now) padHeld.add(c);
+}

@@ -16,7 +16,7 @@ Monsoon Cup is an original eleven-a-side football game for the desktop browser, 
 - **Look:** every big word is brush-lettered in code, in the style of a kampung match banner. No font files are loaded.
 - **Full time:** the cup, the player of the match, the statistics and, after a shoot-out, its score.
 
-Controls: WASD or arrows to move, Shift to sprint, K or left click to pass, L to lob, hold J / Space (or the right mouse button) to charge a shot, K without the ball to slide, Q to switch player, T / M to change shape and mentality, H to show or hide the key hints, P to pause.
+Controls: WASD or arrows to move, Shift to sprint, K or left click to pass, L to lob, hold J / Space (or the right mouse button) to charge a shot, K without the ball to slide, Q to switch player, T / M to change shape and mentality, H to show or hide the key hints, P or Esc to pause (the pause menu lists every key, asks before a restart, and goes back to the title). A standard gamepad works too: stick or d-pad to run, A pass, X shoot, B lob, Y switch, RB/RT sprint, LB shape, LT mentality, Start pause. The first time tactics, flow, the shoot-out or a squall come up, a one-line tip explains them once.
 
 ## Run it
 
