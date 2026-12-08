@@ -4,7 +4,7 @@ import { STEP, VIEW } from './config.js';
 import { PHASE_FULLTIME, createMatch, stepMatch } from './match.js';
 import { createRenderer, drawScene } from './render.js';
 import { createCrowd } from './crowd.js';
-import { drawBanner, drawControlledName, drawPowerMeter, drawScoreboard, drawTicker } from './hud.js';
+import { drawBanner, drawControlHints, drawControlledName, drawScoreboard, drawTicker } from './hud.js';
 import { drawFullTime, drawPause, drawTitle } from './screens.js';
 import { createInput, endFrame, wasPressed } from './input.js';
 import { chargePower, createControls, readControls } from './controls.js';
@@ -14,10 +14,12 @@ import { toPitch } from './pitch.js';
 
 const canvas = document.getElementById('game');
 const status = document.getElementById('status');
-canvas.width = VIEW.width;
-canvas.height = VIEW.height;
+// Drawn at the screen's pixel density (capped at 2), so lines and lettering stay sharp on HiDPI.
+const dpr = Math.min(2, window.devicePixelRatio || 1);
+canvas.width = Math.round(VIEW.width * dpr);
+canvas.height = Math.round(VIEW.height * dpr);
 
-const renderer = createRenderer(canvas);
+const renderer = createRenderer(canvas, dpr);
 const crowd = createCrowd();
 const audio = createAudio();
 const input = createInput(canvas, toPitch);
@@ -30,6 +32,7 @@ const SCREEN_PAUSE = 'pause';
 const state = {
   screen: SCREEN_TITLE,
   difficulty: 'normal',
+  hints: true,
   match: createMatch({ seed: 3, humanTeam: null }),
   clock: 0,
   accumulator: 0,
@@ -76,6 +79,7 @@ function handleMenus() {
     return;
   }
   if (wasPressed(input, 'KeyP', 'Escape')) state.screen = SCREEN_PAUSE;
+  if (wasPressed(input, 'KeyH')) state.hints = !state.hints;
 }
 
 function update(frameDt) {
@@ -104,16 +108,17 @@ function update(frameDt) {
 function draw(extra = {}) {
   const ctx = renderer.ctx;
   const match = state.match;
-  drawScene(renderer, match, crowd, state.clock);
-  if (state.screen === SCREEN_TITLE) {
+  const title = state.screen === SCREEN_TITLE;
+  const charge = title ? 0 : extra.power ?? (controls.charging ? chargePower(controls.charge) : 0);
+  drawScene(renderer, match, crowd, state.clock, { charge });
+  if (title) {
     drawTitle(ctx, state.difficulty, state.clock);
     return;
   }
   drawScoreboard(ctx, match);
-  drawControlledName(ctx, match.controlled);
-  const power = extra.power ?? (controls.charging ? chargePower(controls.charge) : 0);
-  if (power > 0) drawPowerMeter(ctx, power);
-  drawTicker(ctx, match);
+  drawControlledName(ctx, match.controlled, match);
+  if (match.phase !== PHASE_FULLTIME && match.phase !== 'goal') drawControlHints(ctx, match, state.hints, controls.charging);
+  if (match.phase !== PHASE_FULLTIME) drawTicker(ctx, match);
   drawBanner(ctx, match.banner, match.goalTeam ?? 0);
   if (match.phase === PHASE_FULLTIME) drawFullTime(ctx, match, state.clock);
   if (state.screen === SCREEN_PAUSE) drawPause(ctx);

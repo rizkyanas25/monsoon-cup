@@ -39,21 +39,23 @@ const shotInFlight = (m, minTime) => {
 
 /** Builds the match for a scene, or null for an unknown name. Returns { match, power }. */
 export function buildShot(name, seed) {
-  const match = createMatch({ seed, humanTeam: 0, difficulty: 'normal' });
   if (name === 'title') {
-    playUntil(match, (m) => m.time > 6);
-    return { match, title: true };
+    // The attract match, as the title screen plays it: the computer on both sides.
+    const attract = createMatch({ seed, humanTeam: null });
+    playUntil(attract, (m) => m.time > 14 && m.ball.owner !== null && m.ball.x > 62);
+    return { match: attract, title: true };
   }
+  const match = createMatch({ seed, humanTeam: 0, difficulty: 'normal' });
   if (name === 'attack') {
     playUntil(match, (m) => inAttack(m, 30));
     return { match };
   }
   if (name === 'strike') {
     playUntil(match, (m) => shotInFlight(m, 20));
-    return { match, power: 0.78 };
+    return { match };
   }
   if (name === 'goal') {
-    playUntil(match, (m) => m.phase === PHASE_GOAL && m.score[0] + m.score[1] >= 1 && m.phaseTime > 0.9);
+    playUntil(match, (m) => m.phase === PHASE_GOAL && m.score[0] + m.score[1] >= 1 && m.phaseTime > 1.8);
     return { match };
   }
   if (name === 'end') {

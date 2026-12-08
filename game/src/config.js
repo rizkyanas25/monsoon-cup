@@ -86,6 +86,36 @@ export const GOALKEEPER = {
   holdSeconds: 1.1,
 };
 
+/**
+ * Rain pools on a kampung pitch: a rolling ball loses its pace in them and throws up spray.
+ * Centres and half-axes in metres.
+ */
+export const PUDDLES = [
+  { x: 24, y: 41, rx: 3.4, ry: 1.9, tilt: 0.25 },
+  { x: 61, y: 12.5, rx: 4.2, ry: 2.1, tilt: -0.15 },
+  { x: 79, y: 44.5, rx: 2.8, ry: 1.6, tilt: 0.4 },
+  { x: 41, y: 21, rx: 2.1, ry: 1.2, tilt: -0.3 },
+  { x: 91.5, y: 23, rx: 2.4, ry: 1.4, tilt: 0.1 },
+  { x: 8.5, y: 34, rx: 2.0, ry: 1.3, tilt: -0.2 },
+];
+
+/** How much harder a puddle drags a rolling ball than dry grass. */
+export const PUDDLE_DRAG = 3.4;
+
+/** Is this pitch point inside a puddle? */
+export function inPuddle(x, y) {
+  for (const p of PUDDLES) {
+    const c = Math.cos(p.tilt);
+    const s = Math.sin(p.tilt);
+    const dx = x - p.x;
+    const dy = y - p.y;
+    const u = (dx * c + dy * s) / p.rx;
+    const v = (-dx * s + dy * c) / p.ry;
+    if (u * u + v * v < 1) return true;
+  }
+  return false;
+}
+
 /** Two original clubs. kit is the shirt, trim the shorts and number, keeper the goalkeeper shirt. */
 export const TEAMS = [
   {
@@ -93,7 +123,7 @@ export const TEAMS = [
     short: 'HER',
     kit: '#1fb5a8',
     trim: '#0b3b46',
-    keeper: '#f2d14b',
+    keeper: '#0d5f66',
     crowd: ['#1fb5a8', '#d9f6f1', '#0b3b46'],
     players: ['Ayu', 'Bayu', 'Citra', 'Dimas', 'Eka', 'Fajar'],
   },
@@ -102,7 +132,7 @@ export const TEAMS = [
     short: 'KIT',
     kit: '#f0643c',
     trim: '#3a1208',
-    keeper: '#8f7bf0',
+    keeper: '#9c2f16',
     crowd: ['#f0643c', '#ffe1cf', '#3a1208'],
     players: ['Gilang', 'Hana', 'Indra', 'Joko', 'Kirana', 'Lestari'],
   },

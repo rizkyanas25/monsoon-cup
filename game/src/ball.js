@@ -1,7 +1,7 @@
 // The ball: a point with height. It rolls with ground friction, flies with gravity and a little
 // drag, bounces, and reports when it crosses a line: a goal between the posts and under the bar,
 // a post or crossbar hit, or out for a throw-in, corner or goal kick.
-import { BALL, PITCH } from './config.js';
+import { BALL, PITCH, PUDDLE_DRAG, inPuddle } from './config.js';
 
 export const OUT_NONE = 0;
 export const OUT_GOAL = 1;
@@ -45,8 +45,13 @@ const POST_RADIUS = 0.12;
  * { out: OUT_*, side: 0 left goal line / 1 right goal line (OUT_GOAL, OUT_END), woodwork: bool }.
  */
 export function stepBall(ball, dt) {
-  const result = { out: OUT_NONE, side: -1, woodwork: false };
-  if (ball.owner !== null) return result;
+  const result = { out: OUT_NONE, side: -1, woodwork: false, bounced: 0, puddle: false };
+  // A carried ball does not fly, but a dribble over a line still counts: out, or a goal.
+  if (ball.owner !== null) {
+    const carried = crossLines(ball, ball.carriedFrom ?? ball.x, result);
+    if (carried.out || carried.woodwork) ball.owner = null;
+    return carried;
+  }
 
   // Curl bends the flight sideways while the ball is in the air.
   if (ball.z > 0.05 && ball.spin !== 0) {
@@ -67,6 +72,7 @@ export function stepBall(ball, dt) {
     // Landing: bounce while the fall is hard, then settle and roll.
     ball.z = 0;
     if (ball.vz < -1.4) {
+      result.bounced = -ball.vz;
       ball.vz = -ball.vz * BALL.bounce;
       ball.vx *= 0.86;
       ball.vy *= 0.86;
@@ -81,17 +87,26 @@ export function stepBall(ball, dt) {
     ball.vy *= drag;
   } else {
     const speed = ballSpeed(ball);
+    // Standing water grabs a rolling ball.
+    result.puddle = inPuddle(ball.x, ball.y);
+    const friction = BALL.groundFriction * (result.puddle ? PUDDLE_DRAG : 1);
     if (speed > 0) {
-      const slowed = Math.max(0, speed - BALL.groundFriction * dt);
+      const slowed = Math.max(0, speed - friction * dt);
       ball.vx *= slowed / speed;
       ball.vy *= slowed / speed;
     }
   }
 
-  if (ball.trail.length > 10) ball.trail.shift();
+  if (ball.trail.length > 23) ball.trail.shift();
   ball.trail.push({ x: ball.x, y: ball.y, z: ball.z });
+  return crossLines(ball, prevX, result);
+}
 
-  // The goal lines: between the posts and under the bar is a goal, the woodwork rebounds, else out.
+/**
+ * The lines, checked after the ball moved from prevX, whether it flew or a player carried it:
+ * between the posts and under the bar is a goal, the woodwork rebounds, past a line is out.
+ */
+export function crossLines(ball, prevX, result = { out: OUT_NONE, side: -1, woodwork: false, bounced: 0, puddle: false }) {
   const top = (PITCH.width - PITCH.goalWidth) / 2;
   const bottom = top + PITCH.goalWidth;
   for (const side of [0, 1]) {
@@ -108,10 +123,10 @@ export function stepBall(ball, dt) {
       result.woodwork = true;
       return result;
     }
-    if (ball.y > top && ball.y < bottom && underBar) return { out: OUT_GOAL, side, woodwork: false };
-    return { out: OUT_END, side, woodwork: false };
+    if (ball.y > top && ball.y < bottom && underBar) return { ...result, out: OUT_GOAL, side };
+    return { ...result, out: OUT_END, side };
   }
-  if (ball.y < 0 || ball.y > PITCH.width) return { out: OUT_SIDE, side: -1, woodwork: false };
+  if (ball.y < 0 || ball.y > PITCH.width) return { ...result, out: OUT_SIDE, side: -1 };
   return result;
 }
 

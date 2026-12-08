@@ -105,12 +105,34 @@ export function steerPlayer(player, wx, wy, dt) {
 export function carryBall(ball, owner) {
   const speed = Math.hypot(owner.vx, owner.vy);
   const reach = BALL.dribbleOffset + Math.min(0.5, speed * 0.04);
+  // Where the ball was before this carry, so stepBall can tell when a dribble crosses a line.
+  ball.carriedFrom = ball.x;
+  if (owner.role === 'keeper') {
+    // A keeper with the ball in hand stays in front of the line: never carried back into the net.
+    const limit = 0.4 + reach;
+    if (owner.x < limit || owner.x > PITCH.length - limit) {
+      owner.x = clamp(owner.x, limit, PITCH.length - limit);
+      owner.vx = 0;
+    }
+  }
   ball.x = owner.x + owner.faceX * reach;
   ball.y = owner.y + owner.faceY * reach;
   ball.z = 0;
   ball.vx = owner.vx;
   ball.vy = owner.vy;
   ball.vz = 0;
+}
+
+/**
+ * A keeper with the ball in hand inside their own box: by the laws of the game nobody may
+ * challenge them there, so they get room to look up and play it.
+ */
+export function keeperInHands(player, ball) {
+  if (!player || player.role !== 'keeper' || ball.owner !== player || !player.inHands) return false;
+  // Six seconds, as the laws allow; hold it longer and the protection is gone.
+  if ((player.heldFor ?? 0) > 6) return false;
+  const fromLine = player.team === 0 ? player.x : PITCH.length - player.x;
+  return fromLine < PITCH.boxDepth && Math.abs(player.y - PITCH.width / 2) < PITCH.boxWidth / 2;
 }
 
 /** Can this player take the free ball now? */
@@ -181,11 +203,13 @@ export function separatePlayers(players) {
       const dy = b.y - a.y;
       const d = Math.hypot(dx, dy);
       if (d > 0 && d < minD) {
-        const push = (minD - d) / 2;
-        a.x -= (dx / d) * push;
-        a.y -= (dy / d) * push;
-        b.x += (dx / d) * push;
-        b.y += (dy / d) * push;
+        // The player on the ball holds their ground: whoever bumps into them gives way.
+        const overlap = minD - d;
+        const shareA = a.onBall ? 0.15 : b.onBall ? 0.85 : 0.5;
+        a.x -= (dx / d) * overlap * shareA;
+        a.y -= (dy / d) * overlap * shareA;
+        b.x += (dx / d) * overlap * (1 - shareA);
+        b.y += (dy / d) * overlap * (1 - shareA);
       }
     }
   }

@@ -1,12 +1,13 @@
 // The match: phases (kick-off, open play, goal, set piece, half-time, full-time), the clock and
 // score, who has the ball, tackles and saves, the restarts after the ball goes out, and the
 // statistics the full-time screen shows. One call to stepMatch advances it by STEP seconds.
-import { BALL, DIFFICULTY, GOALKEEPER, MATCH, PITCH, PLAYER, STEP, TEAMS } from './config.js';
+import { BALL, DIFFICULTY, GOALKEEPER, MATCH, PITCH, PLAYER, STEP, TEAMS, inPuddle } from './config.js';
 import { OUT_END, OUT_GOAL, OUT_SIDE, createBall, placeBall, stepBall } from './ball.js';
 import { aiIntent, chooseChasers } from './ai.js';
-import { attackDir, canControl, carryBall, createPlayers, homeSpot, separatePlayers, steerPlayer } from './players.js';
+import { attackDir, canControl, carryBall, createPlayers, homeSpot, keeperInHands, separatePlayers, steerPlayer } from './players.js';
 import { createRandom } from './random.js';
 import { clamp, dist } from './vec.js';
+import { createFx, shake, skid, splash, spray, stepFx } from './fx.js';
 
 export const PHASE_KICKOFF = 'kickoff';
 export const PHASE_PLAY = 'play';
@@ -43,16 +44,23 @@ export function createMatch({ seed = 7, humanTeam = 0, difficulty = 'normal' } =
     lastScorer: null,
     stats: { shots: [0, 0], onTarget: [0, 0], passes: [0, 0], possession: [0, 0], tackles: [0, 0], saves: [0, 0] },
     sounds: [],
+    fx: createFx(seed),
+    freeze: 0,
+    pendingAction: null,
+    scorePop: null,
+    steps: 0,
     onShot: null,
     onPass: null,
   };
   match.onShot = (player) => {
     match.stats.shots[player.team] += 1;
+    match.ball.fromShot = true;
     match.sounds.push({ kind: 'kick', power: 1 });
     match.excitement = Math.min(1, match.excitement + 0.35);
   };
   match.onPass = (player) => {
     match.stats.passes[player.team] += 1;
+    match.ball.fromShot = false;
     match.sounds.push({ kind: 'kick', power: 0.45 });
   };
   if (humanTeam !== null) match.controlled = match.players.find((p) => p.team === humanTeam && p.role === 'striker');
@@ -65,13 +73,17 @@ export function clockMinutes(match) {
   return Math.min(90, Math.floor((match.time / (MATCH.halfSeconds * 2)) * 90));
 }
 
-function say(match, text, seconds = 2.2) {
-  match.banner = { text, t: seconds, total: seconds };
+/**
+ * A big announcement. kind sets how loud it arrives: 'goal' slams in, 'event' (a save, the
+ * woodwork) pops, 'info' (restarts, the half) just fades.
+ */
+function say(match, text, seconds = 2.2, kind = 'info', sub = null) {
+  match.banner = { text, t: seconds, total: seconds, kind, sub };
 }
 
 function logEvent(match, text) {
   match.events.push({ minute: clockMinutes(match), text });
-  if (match.events.length > 12) match.events.shift();
+  if (match.events.length > 80) match.events.shift();
 }
 
 /** Lines both teams up in their own halves, the kick-off team's striker on the centre spot. */
@@ -101,8 +113,14 @@ export function setupKickoff(match, team) {
 /** Hands the ball to a player and makes that player the person's when it is their team. */
 function giveBall(match, player) {
   const ball = match.ball;
+  // A keeper may take it in hand only off the other side (a save, a catch, a loose ball they
+  // played), never from a teammate's back-pass.
+  player.inHands = player.role === 'keeper' && (!ball.lastTouch || ball.lastTouch.team !== player.team);
   ball.owner = player;
   ball.lastTouch = player;
+  ball.fromShot = false;
+  // A moment to settle the ball before anyone can nick it back off them standing up.
+  player.shielded = 0.5;
   player.holding = 0;
   player.think = match.level.reaction;
   match.lastPossession = player.team;
@@ -151,16 +169,31 @@ function handleOut(match, out) {
     match.score[scorerTeam] += 1;
     const scorer = ball.lastTouch && ball.lastTouch.team === scorerTeam ? ball.lastTouch : null;
     match.lastScorer = scorer;
+    if (scorer) {
+      // Every goal is a shot on target, including one walked into the net or turned in off a pass.
+      scorer.goals = (scorer.goals ?? 0) + 1;
+      match.stats.onTarget[scorerTeam] += 1;
+      if (!ball.fromShot) match.stats.shots[scorerTeam] += 1;
+    }
     const name = scorer ? `${scorer.name} #${scorer.number}` : 'own goal';
     logEvent(match, `GOAL ${TEAMS[scorerTeam].short}: ${name}`);
-    say(match, 'GOAL!', MATCH.goalPauseSeconds);
+    const minute = clockMinutes(match);
+    say(match, 'GOAL!', MATCH.goalPauseSeconds, 'goal', scorer ? `${scorer.name} #${scorer.number} · ${minute}'` : `Own goal · ${minute}'`);
+    match.scorePop = { team: scorerTeam, t: 0 };
+    match.freeze = 0.12;
+    shake(match.fx, 8, 0.38);
+    splash(match.fx, ball.x, ball.y, 14, 5);
     match.phase = PHASE_GOAL;
     match.phaseTime = 0;
     match.goalTeam = scorerTeam;
     match.roar = 1;
     match.excitement = 1;
     match.sounds.push({ kind: 'roar' });
-    for (const p of match.players) if (p.team === scorerTeam) p.celebrating = MATCH.goalPauseSeconds;
+    for (const p of match.players) {
+      p.celebrating = p.team === scorerTeam ? MATCH.goalPauseSeconds : 0;
+      p.kneeSlid = false;
+    }
+    match.celebrant = scorer ?? nearestTo(match, ball, scorerTeam);
     ball.vx *= 0.25;
     ball.vy *= 0.25;
     return;
@@ -190,19 +223,23 @@ function keeperSave(match, keeper) {
   const d = dist(keeper, ball);
   if (d > GOALKEEPER.reach || ball.z > PITCH.crossbar + 0.4) return;
   const shooter = ball.lastTouch;
-  const fromShot = shooter && shooter.team !== keeper.team && Math.hypot(ball.vx, ball.vy) > 12;
+  const fromShot = shooter && shooter.team !== keeper.team && ball.fromShot && Math.hypot(ball.vx, ball.vy) > 8;
   const speed = Math.hypot(ball.vx, ball.vy);
   const catchChance = clamp(1.25 - speed / 30 - d / 4, 0.1, 0.95);
   if (fromShot) {
     match.stats.onTarget[shooter.team] += 1;
     match.stats.saves[keeper.team] += 1;
+    keeper.saves = (keeper.saves ?? 0) + 1;
     match.excitement = 1;
     match.roar = Math.max(match.roar, 0.55);
     logEvent(match, `Save by ${keeper.name} (${TEAMS[keeper.team].short})`);
+    match.freeze = 0.08;
+    shake(match.fx, 3, 0.18);
+    splash(match.fx, keeper.x, keeper.y, 10, 4);
   }
   if (match.rng.chance(catchChance)) {
     giveBall(match, keeper);
-    if (fromShot) say(match, 'SAVED!', 1.2);
+    if (fromShot) say(match, 'SAVED!', 1.2, 'event');
   } else {
     // A parry: push it wide.
     const dir = attackDir(keeper.team);
@@ -211,7 +248,7 @@ function keeperSave(match, keeper) {
     ball.vz = 2.5;
     ball.lastTouch = keeper;
     keeper.kickCooldown = 0.4;
-    if (fromShot) say(match, 'PARRIED!', 1.2);
+    if (fromShot) say(match, 'PARRIED!', 1.2, 'event');
   }
 }
 
@@ -239,6 +276,7 @@ function resolvePossession(match, dt) {
     return;
   }
   const owner = ball.owner;
+  if (keeperInHands(owner, ball)) return;
   for (const p of match.players) {
     if (p.team === owner.team || p.stunned > 0) continue;
     const d = dist(p, ball);
@@ -253,7 +291,19 @@ function resolvePossession(match, dt) {
       match.sounds.push({ kind: 'tackle' });
       return;
     }
-    if (d < BALL.controlRadius * 0.9 && p.role !== 'keeper') {
+    if (p.role === 'keeper' && d < GOALKEEPER.reach && inOwnBox(p)) {
+      // A keeper comes off the line and smothers a dribble in the box.
+      if (match.rng.chance(dt * 5)) {
+        giveBall(match, p);
+        owner.stunned = 0.3;
+        match.stats.tackles[p.team] += 1;
+        say(match, 'SMOTHERED!', 1.1, 'event');
+        match.sounds.push({ kind: 'tackle' });
+        return;
+      }
+      continue;
+    }
+    if (d < BALL.controlRadius * 0.9 && p.role !== 'keeper' && !(owner.shielded > 0)) {
       // Standing pressure: the closer and fresher the presser, the likelier the steal.
       const edge = (p.stamina - owner.stamina) * 0.6 + 0.9;
       if (match.rng.chance(edge * dt * 1.6)) {
@@ -291,9 +341,22 @@ export function switchPlayer(match) {
  */
 export function stepMatch(match, control) {
   const dt = STEP;
+  // Hit-stop: the world holds for a beat after a goal, a save or the woodwork. A press made
+  // during it is kept and played on the first step after.
+  if (match.freeze > 0) {
+    match.freeze -= dt;
+    if (control && control.action) match.pendingAction = control.action;
+    match.fx.shake.t = Math.max(0, match.fx.shake.t - dt);
+    return;
+  }
+  if (control && !control.action && match.pendingAction) control = { ...control, action: match.pendingAction };
+  match.pendingAction = null;
+  match.steps += 1;
+  stepFx(match.fx, dt);
+  if (match.scorePop) match.scorePop.t += dt;
   match.phaseTime += dt;
   match.excitement = Math.max(0.15, match.excitement - dt * 0.12);
-  match.roar = Math.max(0, match.roar - dt * 0.35);
+  match.roar = Math.max(0, match.roar - dt * 0.25);
   if (match.banner) {
     match.banner.t -= dt;
     if (match.banner.t <= 0) match.banner = null;
@@ -315,14 +378,13 @@ export function stepMatch(match, control) {
   if (match.phase === PHASE_GOAL) {
     stepBall(match.ball, dt);
     holdInNet(match.ball, match.goalTeam);
-    for (const p of match.players) {
-      const cheer = p.celebrating > 0 ? Math.sin(match.phaseTime * 9 + p.id) * 2 : 0;
-      steerPlayer(p, cheer, cheer * 0.5, dt);
-    }
+    celebrate(match, dt);
+    wetFeet(match);
     if (match.phaseTime > MATCH.goalPauseSeconds) setupKickoff(match, 1 - match.goalTeam);
     return;
   }
 
+  const kickFrom = Math.hypot(match.ball.vx, match.ball.vy);
   const roles = chooseChasers(match);
   const waiting = match.phase === PHASE_KICKOFF || match.phase === PHASE_SETPIECE;
 
@@ -345,6 +407,11 @@ export function stepMatch(match, control) {
     }
     p.sprinting = intent.sprint;
     steerPlayer(p, intent.wx, intent.wy, dt);
+  }
+  for (const p of match.players) {
+    p.onBall = match.ball.owner === p;
+    p.heldFor = p.onBall && p.role === 'keeper' ? (p.heldFor ?? 0) + dt : 0;
+    if (p.shielded > 0) p.shielded -= dt;
   }
   separatePlayers(match.players);
 
@@ -372,9 +439,13 @@ export function stepMatch(match, control) {
     match.stats.possession[match.ball.owner.team] += dt;
   }
   const out = stepBall(match.ball, dt);
+  ballSpray(match, out, kickFrom);
+  wetFeet(match);
   if (out.woodwork) {
     match.sounds.push({ kind: 'post' });
-    say(match, 'OFF THE WOODWORK!', 1.2);
+    say(match, 'OFF THE WOODWORK!', 1.2, 'event');
+    match.freeze = 0.08;
+    shake(match.fx, 5, 0.26);
     match.excitement = 1;
     match.roar = Math.max(match.roar, 0.6);
   }
@@ -429,4 +500,110 @@ export function possessionShare(match) {
   const total = a + b || 1;
   const home = Math.round((a / total) * 100);
   return [home, 100 - home];
+}
+
+/** Is this player inside the penalty box in front of their own goal? */
+function inOwnBox(p) {
+  const fromLine = p.team === 0 ? p.x : PITCH.length - p.x;
+  return fromLine < PITCH.boxDepth && Math.abs(p.y - PITCH.width / 2) < PITCH.boxWidth / 2;
+}
+
+/** The player of a team nearest a point. */
+function nearestTo(match, point, team) {
+  let best = null;
+  let bestD = Infinity;
+  for (const p of match.players) {
+    if (p.team !== team || p.role === 'keeper') continue;
+    const d = dist(p, point);
+    if (d < bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/**
+ * The goal celebration, cast in roles: the scorer runs for the corner and knee-slides through
+ * the wet grass, teammates follow in a loose wave (nearest first, the gaps shrinking), the
+ * scoring keeper stays home, and the beaten side stands still.
+ */
+function celebrate(match, dt) {
+  const team = match.goalTeam;
+  const lead = match.celebrant;
+  const dir = attackDir(team);
+  const cornerX = dir > 0 ? PITCH.length - 9 : 9;
+  const cornerY = match.ball.y < PITCH.width / 2 ? 9 : PITCH.width - 9;
+  const t = match.phaseTime;
+  const mates = match.players
+    .filter((p) => p.team === team && p.role !== 'keeper' && p !== lead)
+    .sort((a, b) => dist(a, lead ?? a) - dist(b, lead ?? b));
+  const delays = [0.2, 0.26, 0.31, 0.35, 0.38, 0.4];
+  for (const p of match.players) {
+    p.sprinting = false;
+    let wx = 0;
+    let wy = 0;
+    if (p === lead && t > 0.12) {
+      const d = Math.hypot(cornerX - p.x, cornerY - p.y);
+      if (!p.kneeSlid && d < 3) {
+        p.kneeSlid = true;
+        p.slideTime = 0.45;
+        const k = 6 / (Math.hypot(p.vx, p.vy) || 1);
+        p.vx *= k;
+        p.vy *= k;
+        skid(match.fx, p.x, p.y, p.x + p.vx * 0.45, p.y + p.vy * 0.45);
+        splash(match.fx, p.x, p.y, 12, 4);
+      }
+      if (!p.kneeSlid) {
+        wx = ((cornerX - p.x) / (d || 1)) * 8.6;
+        wy = ((cornerY - p.y) / (d || 1)) * 8.6;
+      }
+    } else if (p.team === team && p.role !== 'keeper' && lead) {
+      const rank = mates.indexOf(p);
+      if (t > delays[Math.max(0, rank)]) {
+        const a = p.id * 1.3;
+        const tx = lead.x + Math.cos(a) * 1.5;
+        const ty = lead.y + Math.sin(a) * 1.5;
+        const d = Math.hypot(tx - p.x, ty - p.y);
+        const v = Math.min(8, d * 3);
+        wx = ((tx - p.x) / (d || 1)) * v;
+        wy = ((ty - p.y) / (d || 1)) * v;
+      }
+    } else if (p.role === 'keeper' && p.team !== team) {
+      // The beaten keeper turns to look at the net.
+      p.faceX = -attackDir(p.team);
+      p.faceY = 0;
+    }
+    steerPlayer(p, wx, wy, dt);
+  }
+  // Players face where they run, so the slide and the chase read in a still frame.
+}
+
+/** Spray off a kicked ball, a hard bounce, or a ball skimming through a puddle. */
+function ballSpray(match, out, kickFrom) {
+  const ball = match.ball;
+  const fx = match.fx;
+  const speed = Math.hypot(ball.vx, ball.vy);
+  if (ball.owner === null && speed - kickFrom > 6 && ball.z < 0.6) {
+    spray(fx, ball.x, ball.y, ball.vx, ball.vy, Math.round(4 + speed / 4), speed * 0.12, speed * 0.28, 0.6);
+  }
+  if (out.bounced > 1.4) splash(fx, ball.x, ball.y, Math.round(4 + out.bounced * 1.2), 1.5 + out.bounced * 0.5);
+  if (out.puddle && speed > 3 && match.steps % 3 === 0) {
+    spray(fx, ball.x, ball.y, ball.vx, ball.vy, 2, speed * 0.2, speed * 0.4, 0.9, [0.8, 2]);
+  }
+}
+
+/** Boots throw water when they run through a puddle; slides leave a skid in the wet grass. */
+function wetFeet(match) {
+  const fx = match.fx;
+  for (const p of match.players) {
+    const speed = Math.hypot(p.vx, p.vy);
+    if (p.slideTime > 0) {
+      if (match.steps % 6 === 0) skid(fx, p.x - p.vx / 20, p.y - p.vy / 20, p.x, p.y);
+      if (match.steps % 2 === 0) spray(fx, p.x, p.y, -p.vy, p.vx, 1, 1.5, 3.5, 0.4, [0.6, 1.6]);
+      if (match.steps % 2 === 1) spray(fx, p.x, p.y, p.vy, -p.vx, 1, 1.5, 3.5, 0.4, [0.6, 1.6]);
+    } else if (speed > 4.5 && match.steps % 7 === p.id % 7 && inPuddle(p.x, p.y)) {
+      splash(fx, p.x, p.y, 4, 2.2);
+    }
+  }
 }

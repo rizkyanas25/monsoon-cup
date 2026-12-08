@@ -3,7 +3,7 @@
 // shape that slides with the ball, and the player on the ball weighs a shot, a pass or a dribble.
 import { GOALKEEPER, PITCH, PLAYER } from './config.js';
 import { ballAt, ballSpeed } from './ball.js';
-import { attackDir, homeSpot, ownGoal, passTo, shootAt, targetGoal, topSpeed } from './players.js';
+import { attackDir, homeSpot, keeperInHands, ownGoal, passTo, shootAt, targetGoal, topSpeed } from './players.js';
 import { clamp, dirTo, dist, distToSegment, lerp } from './vec.js';
 
 /** Seconds a player needs to reach a point at its top speed. */
@@ -111,7 +111,10 @@ function decideOnBall(match, owner, level) {
   const rng = match.rng;
   const quality = shotQuality(match, owner, level.shootRange);
   const pressure = nearestOpponentDist(match, owner);
-  if (quality > 0.38 || (quality > 0.22 && pressure < 2.2)) {
+  // Through on goal, a striker shoots rather than trying to walk it past the keeper.
+  const goalAhead = targetGoal(owner.team);
+  const closeIn = dist(owner, goalAhead) < 9 && Math.abs(owner.y - goalAhead.y) < PITCH.boxWidth / 2;
+  if (closeIn || quality > 0.34 || (quality > 0.2 && pressure < 2.5)) {
     const keeper = match.players.find((p) => p.team !== owner.team && p.role === 'keeper');
     const goal = targetGoal(owner.team);
     const far = keeper && keeper.y < goal.y ? 1 : -1;
@@ -215,9 +218,33 @@ export function aiIntent(match, player, roles, dt) {
       }
     }
     if (threat && threatD < 6) {
-      const away = dirTo(threat, player);
-      u = dirTo({ x: 0, y: 0 }, { x: u.x + away.x * 0.7, y: u.y + away.y * 0.7 });
+      // A defender in the way is gone round, not backed away from: step across their line,
+      // to whichever side is already open, and keep going forward.
+      const toThreat = dirTo(player, threat);
+      const ahead = toThreat.x * u.x + toThreat.y * u.y;
+      if (ahead > 0.3) {
+        let sx = -u.y;
+        let sy = u.x;
+        if (sx * toThreat.x + sy * toThreat.y > 0) {
+          sx = -sx;
+          sy = -sy;
+        }
+        const k = clamp((6 - threatD) / 4, 0, 1) * 1.1;
+        u = dirTo({ x: 0, y: 0 }, { x: u.x + sx * k, y: u.y + sy * k });
+      } else {
+        const away = dirTo(threat, player);
+        u = dirTo({ x: 0, y: 0 }, { x: u.x + away.x * 0.4, y: u.y + away.y * 0.4 });
+      }
     }
+    // Keep the ball in play: the lines push back harder the closer the dribble gets to them,
+    // so dodging a defender never carries it over the touchline or past the goal line.
+    const margin = 4;
+    const push = (gap) => clamp(1 - gap / margin, 0, 1) * 1.6;
+    let px = 0;
+    let py = push(player.y) - push(PITCH.width - player.y);
+    const mouth = Math.abs(player.y - PITCH.width / 2) < PITCH.goalWidth / 2;
+    if (!mouth) px = push(player.x) - push(PITCH.length - player.x);
+    if (px || py) u = dirTo({ x: 0, y: 0 }, { x: u.x + px, y: u.y + py });
     const s = topSpeed(player, level.speedScale) * 0.92;
     return { wx: u.x * s, wy: u.y * s, sprint: threatD < 4 && player.stamina > 0.35 };
   }
@@ -227,8 +254,28 @@ export function aiIntent(match, player, roles, dt) {
   const opponentsHave = ball.owner !== null && ball.owner.team !== player.team;
   const free = ball.owner === null;
 
+  // The other side's keeper has it in hand: back off to give them room, as the laws require,
+  // and wait in shape for the kick.
+  if (opponentsHave && keeperInHands(ball.owner, ball)) {
+    const keeper = ball.owner;
+    const d = dist(player, keeper);
+    if (d < 9) {
+      const away = d > 0.1 ? dirTo(keeper, player) : { x: attackDir(keeper.team), y: 0 };
+      const out = { x: keeper.x + away.x * 10, y: keeper.y + away.y * 10 };
+      const v = dirTo(player, out);
+      const s = topSpeed(player, level.speedScale) * 0.8;
+      return { wx: v.x * s, wy: v.y * s, sprint: false };
+    }
+  }
   if (player === chaser && (free || opponentsHave)) {
-    const target = free ? interceptFor(player, ball).point : { x: ball.owner.x, y: ball.owner.y };
+    // On a free ball, meet it. Against a carrier, go for the ball at their feet, from the
+    // goal side: a defender challenges the ball instead of running through the man.
+    let target;
+    if (free) target = interceptFor(player, ball).point;
+    else {
+      const back = dirTo(ball, ownGoal(player.team));
+      target = { x: ball.x + back.x * 0.5, y: ball.y + back.y * 0.5 };
+    }
     const u = dirTo(player, target);
     const s = topSpeed(player, level.speedScale * (opponentsHave ? level.press : 1));
     return { wx: u.x * s, wy: u.y * s, sprint: player.stamina > 0.2 };

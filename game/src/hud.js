@@ -1,8 +1,16 @@
-// The heads-up display: the scoreboard with both clubs and the clock, the possession bar, the
-// shot power meter while a shot charges, the big announcements (GOAL!, SAVED!) and the ticker of
-// the match's events.
-import { TEAMS, VIEW } from './config.js';
+// The heads-up display: the scoreboard (a dark painted board, the score brush-lettered), the
+// clock and the possession bar, the announcements (GOAL! slams in with the scorer under it, a
+// save pops, a restart just fades), and the ticker of the match's events.
+import { PITCH, TEAMS, VIEW } from './config.js';
+import { FIELD, toScreenX, toScreenY } from './pitch.js';
 import { clockMinutes, possessionShare } from './match.js';
+import { measureLettering, paintLettering } from './lettering.js';
+
+const easeOut = (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 5;
+const BOARD = '#15120e';
+const BOARD_EDGE = '#4a3a24';
+const CREAM = '#fff1d0';
+const AMBER = '#ffd166';
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -14,91 +22,133 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+/** A dark board with a worn wooden edge, the surface everything in the HUD is painted on. */
+export function board(ctx, x, y, w, h, r = 8, alpha = 0.92) {
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  roundRect(ctx, x + 2, y + 4, w, h, r);
+  ctx.fill();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = BOARD;
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = BOARD_EDGE;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
 export function drawScoreboard(ctx, match) {
   const cx = VIEW.width / 2;
-  const y = 10;
-  ctx.fillStyle = 'rgba(8,12,22,0.86)';
-  roundRect(ctx, cx - 250, y, 500, 44, 10);
-  ctx.fill();
+  const y = 8;
+  board(ctx, cx - 262, y, 524, 48, 10);
   ctx.textBaseline = 'middle';
   for (const team of [0, 1]) {
     const t = TEAMS[team];
     const side = team === 0 ? -1 : 1;
     ctx.fillStyle = t.kit;
-    roundRect(ctx, cx + side * 210 - 14, y + 10, 28, 24, 5);
+    roundRect(ctx, cx + side * 222 - 16, y + 11, 32, 26, 5);
     ctx.fill();
     ctx.fillStyle = t.trim;
-    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.font = '800 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(t.short, cx + side * 210, y + 22.5);
-    ctx.fillStyle = '#e9eef8';
-    ctx.font = '600 14px system-ui, sans-serif';
+    ctx.fillText(t.short, cx + side * 222, y + 24.5);
+    ctx.fillStyle = '#efe6d2';
+    ctx.font = '700 14px system-ui, sans-serif';
     ctx.textAlign = team === 0 ? 'right' : 'left';
-    ctx.fillText(t.name, cx + side * 56, y + 22);
+    ctx.fillText(t.name, cx + side * 62, y + 24);
   }
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`${match.score[0]}  –  ${match.score[1]}`, cx, y + 23);
+  // The score, brush-painted; the side that just scored pops and glows in its colour.
+  const pop = match.scorePop;
+  for (const team of [0, 1]) {
+    const x = cx + (team === 0 ? -24 : 24);
+    let s = 1;
+    if (pop && pop.team === team && pop.t < 1.5) {
+      s = 1 + 0.35 * (1 - easeOut(pop.t / 0.3));
+      const glow = ctx.createRadialGradient(x, y + 24, 0, x, y + 24, 30);
+      glow.addColorStop(0, hexA(TEAMS[team].kit, 0.5 * (1 - pop.t / 1.5)));
+      glow.addColorStop(1, hexA(TEAMS[team].kit, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - 30, y - 6, 60, 60);
+    }
+    ctx.save();
+    ctx.translate(x, y + 24);
+    ctx.scale(s, s);
+    paintLettering(ctx, String(match.score[team]), 0, 0, 24, { fill: CREAM, shadow: null, seed: 4 + team, weight: 1.25 });
+    ctx.restore();
+  }
+  paintLettering(ctx, '-', cx, y + 25, 22, { fill: '#8a7a60', outline: null, shadow: null });
 
   // The clock, beside the board.
-  ctx.fillStyle = 'rgba(8,12,22,0.86)';
-  roundRect(ctx, cx + 260, y + 6, 92, 32, 8);
-  ctx.fill();
-  ctx.fillStyle = '#fff36b';
+  board(ctx, cx + 272, y + 6, 96, 36, 8);
+  ctx.fillStyle = AMBER;
   ctx.font = 'bold 18px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
   const minutes = clockMinutes(match);
-  ctx.fillText(`${String(minutes).padStart(2, '0')}'`, cx + 290, y + 22);
-  ctx.fillStyle = '#9fb0cc';
-  ctx.font = '600 11px system-ui, sans-serif';
-  ctx.fillText(match.half === 1 ? '1ST' : '2ND', cx + 330, y + 22);
+  ctx.fillText(`${String(minutes).padStart(2, '0')}'`, cx + 304, y + 25);
+  ctx.fillStyle = '#b9ab90';
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.fillText(match.half === 1 ? '1ST' : '2ND', cx + 344, y + 25);
 
   // Possession, under the board.
   const [home, away] = possessionShare(match);
-  const bw = 220;
+  const bw = 240;
   ctx.fillStyle = TEAMS[0].kit;
-  ctx.fillRect(cx - bw / 2, y + 48, (bw * home) / 100, 4);
+  ctx.fillRect(cx - bw / 2, y + 52, (bw * home) / 100, 4);
   ctx.fillStyle = TEAMS[1].kit;
-  ctx.fillRect(cx - bw / 2 + (bw * home) / 100, y + 48, (bw * away) / 100, 4);
+  ctx.fillRect(cx - bw / 2 + (bw * home) / 100, y + 52, (bw * away) / 100, 4);
 }
 
-/** The shot power meter beside the scoreboard while the person charges a shot. */
-export function drawPowerMeter(ctx, power) {
-  const x = VIEW.width / 2 - 360;
-  const y = 18;
-  ctx.fillStyle = 'rgba(8,12,22,0.86)';
-  roundRect(ctx, x - 6, y - 4, 112, 30, 8);
-  ctx.fill();
-  const grad = ctx.createLinearGradient(x, 0, x + 100, 0);
-  grad.addColorStop(0, '#7ef0b0');
-  grad.addColorStop(0.65, '#ffe066');
-  grad.addColorStop(1, '#ff6a4d');
-  ctx.fillStyle = 'rgba(255,255,255,0.12)';
-  ctx.fillRect(x, y + 8, 100, 10);
-  ctx.fillStyle = grad;
-  ctx.fillRect(x, y + 8, 100 * power, 10);
-  ctx.fillStyle = '#e9eef8';
-  ctx.font = 'bold 9px system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('SHOT POWER', x, y + 3);
+/** '#rrggbb' with an alpha, for gradients in a club colour. */
+export function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, a)})`;
 }
 
+/**
+ * The announcements, loudest for the rarest: GOAL! slams in (scale 1.6 to 1 with an ease-out),
+ * a club-colour bar wipes under it and the scorer's name rises in; a save or the woodwork pops
+ * in; a restart or the half only fades. Every one fades out over its last fifth of a second.
+ */
 export function drawBanner(ctx, banner, team) {
   if (!banner) return;
-  const t = 1 - banner.t / banner.total;
-  const scale = banner.text === 'GOAL!' ? 1 + Math.sin(Math.min(1, t * 4) * Math.PI) * 0.25 : 1;
+  const e = banner.total - banner.t;
+  const exit = banner.t < 0.2 ? banner.t / 0.2 : 1;
+  // A goal's banner stands off to the side away from the net, so it never covers the celebration.
+  const cx = VIEW.width / 2 + (banner.kind === 'goal' ? (team === 0 ? -190 : 190) : 0);
   ctx.save();
-  ctx.translate(VIEW.width / 2, VIEW.height / 2 - 40);
-  ctx.scale(scale, scale);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const big = banner.text === 'GOAL!';
-  ctx.font = big ? '900 96px system-ui, sans-serif' : '800 40px system-ui, sans-serif';
-  ctx.lineWidth = big ? 10 : 6;
-  ctx.strokeStyle = 'rgba(8,12,22,0.85)';
-  ctx.strokeText(banner.text, 0, 0);
-  ctx.fillStyle = big ? TEAMS[team].kit : '#ffffff';
-  ctx.fillText(banner.text, 0, 0);
+  if (banner.kind === 'goal') {
+    const cy = VIEW.height / 2 - 70;
+    const s = (1.6 - 0.6 * easeOut(e / 0.24)) * (0.96 + 0.04 * exit);
+    ctx.globalAlpha = Math.min(1, e / 0.12) * exit;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    paintLettering(ctx, banner.text, 0, 0, 104, { fill: TEAMS[team].kit, outline: '#0c0a08', seed: 21, weight: 1.3 });
+    ctx.restore();
+    const wipe = easeOut((e - 0.12) / 0.2);
+    if (wipe > 0) {
+      ctx.fillStyle = TEAMS[team].kit;
+      ctx.fillRect(cx - 170, cy + 72, 340 * wipe, 7);
+      ctx.fillStyle = TEAMS[team].trim;
+      ctx.fillRect(cx - 170, cy + 79, 340 * wipe, 3);
+    }
+    if (banner.sub) {
+      const k = easeOut((e - 0.18) / 0.22);
+      ctx.globalAlpha = k * exit;
+      const w = measureLettering(banner.sub, 22) + 36;
+      board(ctx, cx - w / 2, cy + 94 + (1 - k) * 8, w, 40, 8);
+      paintLettering(ctx, banner.sub, cx, cy + 114 + (1 - k) * 8, 22, { fill: CREAM, shadow: null, seed: 5 });
+    }
+  } else if (banner.kind === 'event') {
+    const s = (0.94 + 0.06 * easeOut(e / 0.18));
+    ctx.globalAlpha = Math.min(1, e / 0.18) * (banner.t < 0.15 ? banner.t / 0.15 : 1);
+    ctx.translate(cx, VIEW.height / 2 - 60);
+    ctx.scale(s, s);
+    paintLettering(ctx, banner.text, 0, 0, 46, { fill: CREAM, seed: 8 });
+  } else {
+    ctx.globalAlpha = Math.min(1, e / 0.12) * (banner.t < 0.12 ? banner.t / 0.12 : 1);
+    paintLettering(ctx, banner.text, cx, VIEW.height / 2 - 60, 32, { fill: CREAM, seed: 2 });
+  }
   ctx.restore();
 }
 
@@ -109,31 +159,74 @@ export function drawTicker(ctx, match) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   recent.forEach((e, i) => {
-    const y = VIEW.height - 86 + i * 20;
+    const y = VIEW.height - 104 + i * 22;
     const text = `${e.minute}'  ${e.text}`;
-    const w = ctx.measureText(text).width + 16;
-    ctx.fillStyle = 'rgba(8,12,22,0.75)';
-    roundRect(ctx, 150, y - 9, w, 18, 6);
-    ctx.fill();
-    ctx.fillStyle = '#e9eef8';
-    ctx.fillText(text, 158, y);
+    const w = ctx.measureText(text).width + 18;
+    board(ctx, 150, y - 10, w, 20, 6, 0.82);
+    ctx.fillStyle = e.text.startsWith('GOAL') ? AMBER : '#efe6d2';
+    ctx.fillText(text, 159, y + 0.5);
   });
 }
 
-/** The name of the player the person controls, top left. */
-export function drawControlledName(ctx, player) {
+/** The name of the player the person controls, top left, and a reminder of the keys early on. */
+export function drawControlledName(ctx, player, match) {
   if (!player) return;
-  ctx.fillStyle = 'rgba(8,12,22,0.8)';
-  roundRect(ctx, 12, 14, 128, 34, 8);
-  ctx.fill();
+  board(ctx, 12, 12, 138, 36, 8);
   ctx.fillStyle = TEAMS[player.team].kit;
-  ctx.font = 'bold 11px system-ui, sans-serif';
+  ctx.fillRect(22, 22, 5, 16);
+  ctx.fillStyle = '#efe6d2';
+  ctx.font = '800 13px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`#${player.number} ${player.name.toUpperCase()}`, 22, 25);
-  ctx.fillStyle = '#9fb0cc';
-  ctx.font = '600 9px system-ui, sans-serif';
-  ctx.fillText(`STAMINA ${Math.round(player.stamina * 100)}%`, 22, 39);
+  ctx.fillText(`#${player.number} ${player.name.toUpperCase()}`, 34, 30.5);
+}
+
+/**
+ * The keys that matter right now, as one line on the strip of grass below the bottom touchline,
+ * right-aligned to the corner: what you can do with the ball when you have it, how to win it back
+ * when you do not. No panel, so it never covers play; the shot key lights while a shot winds up.
+ */
+export function drawControlHints(ctx, match, open, charging) {
+  const player = match.controlled;
+  if (!open || !player) return;
+  const onBall = match.ball.owner === player;
+  const items = onBall
+    ? [['SPACE', 'shoot', true], ['K', 'pass'], ['L', 'lob'], ['SHIFT', 'sprint']]
+    : [['K', 'tackle'], ['Q', 'switch'], ['SHIFT', 'sprint']];
+  const right = toScreenX(PITCH.length);
+  const cy = (toScreenY(PITCH.width) + FIELD.y1) / 2 + 1;
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 3;
+  // Measure first, then lay out from the right edge.
+  const keyFont = '800 9px system-ui, sans-serif';
+  const labelFont = '700 11px system-ui, sans-serif';
+  const laid = items.map(([key, label, shot]) => {
+    ctx.font = keyFont;
+    const kw = Math.max(15, ctx.measureText(key).width + 8);
+    ctx.font = labelFont;
+    return { key, label, lit: shot && charging, kw, lw: ctx.measureText(label).width };
+  });
+  const gap = 12;
+  let x = right - laid.reduce((w, it) => w + it.kw + 4 + it.lw, 0) - gap * (laid.length - 1);
+  for (const it of laid) {
+    ctx.fillStyle = it.lit ? AMBER : 'rgba(255,241,208,0.9)';
+    roundRect(ctx, x, cy - 7.5, it.kw, 15, 3.5);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#1a140c';
+    ctx.font = keyFont;
+    ctx.textAlign = 'center';
+    ctx.fillText(it.key, x + it.kw / 2, cy + 0.5);
+    ctx.shadowBlur = 3;
+    ctx.fillStyle = it.lit ? AMBER : 'rgba(255,241,208,0.92)';
+    ctx.font = labelFont;
+    ctx.textAlign = 'left';
+    ctx.fillText(it.label, x + it.kw + 4, cy + 0.5);
+    x += it.kw + 4 + it.lw + gap;
+  }
+  ctx.restore();
 }
 
 export { roundRect };
