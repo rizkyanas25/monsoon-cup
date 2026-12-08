@@ -76,8 +76,8 @@ function placeKick(match) {
   s.outcome = null;
   placeBall(match.ball, SPOT_X, MID_Y);
   match.ball.lastTouch = null;
-  // Everyone else waits on the halfway line, arm in arm; the other keeper by the box.
-  let line = 0;
+  // Everyone else waits on the halfway line in two team rows; the other keeper by the box.
+  const rowCounts = [0, 0];
   for (const p of match.players) {
     p.vx = 0;
     p.vy = 0;
@@ -90,9 +90,10 @@ function placeKick(match) {
       p.x = PITCH.length - PITCH.boxDepth - 2;
       p.y = 8 + p.team * 2;
     } else {
-      p.x = PITCH.length / 2 + 1;
-      p.y = MID_Y - 11.25 + line * 2.5;
-      line += 1;
+      const idx = rowCounts[p.team];
+      rowCounts[p.team] += 1;
+      p.x = PITCH.length / 2 + (p.team === 0 ? -1.4 : 1.4);
+      p.y = MID_Y - 13.5 + idx * 3.0;
     }
     p.faceX = 1;
     p.faceY = 0;

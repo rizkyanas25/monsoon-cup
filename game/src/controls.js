@@ -8,6 +8,7 @@
 import { PITCH, SHOT } from './config.js';
 import { bestPass } from './ai.js';
 import { passTo, shootAt, startSlide, topSpeed } from './players.js';
+import { consumeFlowShotBonus } from './tactics.js';
 import { switchPlayer } from './match.js';
 import { isDown, wasPressed, wasReleased } from './input.js';
 import { clamp, normalize } from './vec.js';
@@ -49,9 +50,10 @@ export function readControls(controls, input, match, frameDt) {
     if (hasBall) {
       action = (m, p) => {
         const aimY = aimAtCursor ? input.pitchPoint.y - PITCH.width / 2 : my * SHOT.aimSpread;
-        const curl = mx === 0 ? 0 : -mx * my * 4;
-        shootAt(m.ball, p, power, aimY, curl);
-        m.onShot(p);
+        const flowBonus = consumeFlowShotBonus(m, p);
+        const curl = mx === 0 ? (flowBonus > 0 ? 4.2 : 0) : -mx * my * (flowBonus > 0 ? 5.6 : 4);
+        shootAt(m.ball, p, power, aimY, curl, flowBonus);
+        m.onShot(p, flowBonus > 0);
       };
     }
   }

@@ -5,6 +5,8 @@ import { PENALTY, PITCH, TEAMS, VIEW } from './config.js';
 import { FIELD, toScreenX, toScreenY } from './pitch.js';
 import { clockMinutes, possessionShare } from './match.js';
 import { humanRole } from './penalties.js';
+import { MENTALITIES } from './tactics.js';
+import { WEATHER_MODES } from './weather.js';
 import { measureLettering, paintLettering } from './lettering.js';
 
 const easeOut = (t) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 5;
@@ -193,7 +195,7 @@ export function drawControlHints(ctx, match, open, charging) {
   const onBall = match.ball.owner === player;
   const items = onBall
     ? [['SPACE', 'shoot', true], ['K', 'pass'], ['L', 'lob'], ['SHIFT', 'sprint']]
-    : [['K', 'tackle'], ['Q', 'switch'], ['SHIFT', 'sprint']];
+    : [['K', 'tackle'], ['Q', 'switch'], ['SHIFT', 'sprint'], ['T', 'shape'], ['M', 'mentality']];
   drawKeyLine(ctx, items, charging);
 }
 
@@ -312,4 +314,64 @@ export function drawReplayTag(ctx, time) {
   ctx.fill();
   paintLettering(ctx, 'REPLAY', 88, 31, 15, { fill: CREAM, shadow: null, seed: 9 });
   drawKeyLine(ctx, [['SPACE', 'skip']], false);
+}
+
+/**
+ * The bench card, top right: the person's shape and mentality (T and M change them), the
+ * pass-chain flow (three passes in a row charge the next shot), and tonight's weather and wind.
+ */
+export function drawTacticsCard(ctx, match, team = 0) {
+  const tac = match.tactics?.[team];
+  if (!tac) return;
+  const x = VIEW.width - 262;
+  const y = 12;
+  board(ctx, x, y, 250, 58, 9);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = TEAMS[team].kit;
+  ctx.fillRect(x + 10, y + 10, 4, 16);
+  ctx.fillStyle = CREAM;
+  ctx.font = '800 14px system-ui, sans-serif';
+  ctx.fillText(tac.formation, x + 20, y + 18.5);
+  const shape = ctx.measureText(tac.formation).width;
+  ctx.fillStyle = AMBER;
+  ctx.font = '800 11px system-ui, sans-serif';
+  ctx.fillText(MENTALITIES[tac.mentality].label, x + 28 + shape, y + 18.5);
+  // Flow: three pips, lit by the current pass chain; all glowing when the bonus is ready.
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#b9ab90';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.fillText('FLOW', x + 202, y + 18.5);
+  for (let i = 0; i < 3; i += 1) {
+    const lit = tac.flowReady || i < tac.chain;
+    ctx.fillStyle = tac.flowReady ? '#7ef0b0' : lit ? AMBER : 'rgba(255,241,208,0.18)';
+    ctx.beginPath();
+    ctx.arc(x + 212 + i * 12, y + 18.5, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const w = match.weather;
+  if (!w) return;
+  const mode = WEATHER_MODES[w.mode];
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#9fc4ff';
+  ctx.font = '800 11px system-ui, sans-serif';
+  ctx.fillText(mode.label, x + 20, y + 41);
+  // Wind as an arrow in screen space, longer when it blows harder.
+  const ax = x + 104;
+  const ay = y + 41;
+  const len = 6 + 5 * Math.hypot(w.windX, w.windY);
+  const ang = Math.atan2(w.windY, w.windX);
+  ctx.strokeStyle = '#9fc4ff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(ax - Math.cos(ang) * len / 2, ay - Math.sin(ang) * len / 2);
+  ctx.lineTo(ax + Math.cos(ang) * len / 2, ay + Math.sin(ang) * len / 2);
+  ctx.lineTo(ax + Math.cos(ang - 2.6) * 4 + Math.cos(ang) * len / 2, ay + Math.sin(ang - 2.6) * 4 + Math.sin(ang) * len / 2);
+  ctx.stroke();
+  ctx.fillStyle = '#b9ab90';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.fillText('WIND', x + 122, ay);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = tac.flowReady ? '#7ef0b0' : '#8a7a60';
+  ctx.fillText(tac.flowReady ? 'NEXT SHOT +POWER' : 'PASS x3 = FLOW', x + 240, ay);
 }

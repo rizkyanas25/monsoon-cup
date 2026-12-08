@@ -67,26 +67,24 @@ export const BALL = {
   airDrag: 0.12,
   gravity: 9.81,
   bounce: 0.52,
-  controlRadius: 1.05,
-  // A loose ball within a stretched leg is taken (chest-high a little closer); one moving faster
-  // than a clean touch allows may still be taken, or else it comes off the player as a heavy touch.
-  receiveReach: 1.4,
+  controlRadius: 1.02,
+  receiveReach: 1.35,
   controlMaxHeight: 1.1,
   chestHeight: 1.7,
   cleanTouchSpeed: 15,
   hardestTouchSpeed: 32,
-  dribbleOffset: 0.85,
+  dribbleOffset: 0.82,
 };
 
 export const PLAYER = {
-  radius: 0.75,
-  jogSpeed: 6.4,
-  sprintSpeed: 8.6,
+  radius: 0.65,
+  jogSpeed: 6.3,
+  sprintSpeed: 8.5,
   accel: 26,
   staminaDrain: 0.22,
   staminaRegen: 0.08,
   tiredBelow: 0.25,
-  tackleReach: 1.6,
+  tackleReach: 1.55,
   slideSpeed: 11,
   slideTime: 0.45,
   slideCooldown: 1.1,
@@ -129,10 +127,8 @@ export const PUDDLES = [
   { x: 8.5, y: 34, rx: 2.0, ry: 1.3, tilt: -0.2 },
 ];
 
-/** How much harder a puddle drags a rolling ball than dry grass. */
 export const PUDDLE_DRAG = 3.4;
 
-/** Is this pitch point inside a puddle? */
 export function inPuddle(x, y) {
   for (const p of PUDDLES) {
     const c = Math.cos(p.tilt);
@@ -146,7 +142,7 @@ export function inPuddle(x, y) {
   return false;
 }
 
-/** Two original clubs. kit is the shirt, trim the shorts and number, keeper the goalkeeper shirt. */
+/** Two original 11-a-side kampung clubs. */
 export const TEAMS = [
   {
     name: 'Tidewater Herons',
@@ -155,7 +151,7 @@ export const TEAMS = [
     trim: '#0b3b46',
     keeper: '#0d5f66',
     crowd: ['#1fb5a8', '#d9f6f1', '#0b3b46'],
-    players: ['Ayu', 'Bayu', 'Citra', 'Dimas', 'Eka', 'Fajar'],
+    players: ['Ayu', 'Bagas', 'Raka', 'Bayu', 'Citra', 'Damar', 'Dimas', 'Nadia', 'Eka', 'Fajar', 'Wulan'],
   },
   {
     name: 'Ember Kites',
@@ -164,24 +160,25 @@ export const TEAMS = [
     trim: '#3a1208',
     keeper: '#9c2f16',
     crowd: ['#f0643c', '#ffe1cf', '#3a1208'],
-    players: ['Gilang', 'Hana', 'Indra', 'Joko', 'Kirana', 'Lestari'],
+    players: ['Gilang', 'Taufik', 'Satria', 'Hana', 'Indra', 'Bima', 'Joko', 'Sari', 'Kirana', 'Lestari', 'Yudi'],
   },
 ];
 
-/**
- * Six a side: a keeper and five outfielders. Each home spot is a share of the pitch, written for a
- * team attacking to the right (x 0 is its own goal line); the left-attacking team mirrors it.
- */
+/** Default 11-a-side 4-3-3 formation: each home spot is a share of the pitch for left-to-right attack. */
 export const FORMATION = [
-  { role: 'keeper', x: 0.04, y: 0.5, number: 1 },
-  { role: 'back', x: 0.22, y: 0.3, number: 4 },
-  { role: 'back', x: 0.22, y: 0.7, number: 5 },
-  { role: 'mid', x: 0.42, y: 0.5, number: 8 },
-  { role: 'wing', x: 0.55, y: 0.18, number: 7 },
-  { role: 'striker', x: 0.62, y: 0.6, number: 9 },
+  { role: 'keeper', x: 0.035, y: 0.5, number: 1 },
+  { role: 'back', x: 0.18, y: 0.15, number: 3 },
+  { role: 'back', x: 0.16, y: 0.38, number: 4 },
+  { role: 'back', x: 0.16, y: 0.62, number: 5 },
+  { role: 'back', x: 0.18, y: 0.85, number: 2 },
+  { role: 'mid', x: 0.34, y: 0.5, number: 6 },
+  { role: 'mid', x: 0.42, y: 0.28, number: 8 },
+  { role: 'mid', x: 0.42, y: 0.72, number: 10 },
+  { role: 'wing', x: 0.61, y: 0.17, number: 11 },
+  { role: 'striker', x: 0.68, y: 0.5, number: 9 },
+  { role: 'wing', x: 0.61, y: 0.83, number: 7 },
 ];
 
-/** How hard the computer plays: reaction delay, pressing distance and how often it tries a shot. */
 export const DIFFICULTY = {
   easy: { reaction: 0.35, press: 0.75, shootRange: 20, speedScale: 0.9 },
   normal: { reaction: 0.22, press: 1, shootRange: 24, speedScale: 1 },

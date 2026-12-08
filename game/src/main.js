@@ -2,14 +2,17 @@
 // match at a fixed rate, feeds the person's controls in, plays the sounds and draws each frame.
 import { STEP, VIEW } from './config.js';
 import { PHASE_FULLTIME, PHASE_GOAL, PHASE_PENALTIES, PHASE_REPLAY, createMatch, replayFrame, stepMatch } from './match.js';
-import { createRenderer, drawScene } from './render.js';
+import { createRenderer, drawOverlay, drawOwnerTag, drawScene } from './render.js';
+import { createWorld3d, drawWorld3d, projectToScreen } from './render3d.js';
 import { createCrowd } from './crowd.js';
-import { drawBanner, drawControlHints, drawControlledName, drawPenaltyHints, drawReplayTag, drawScoreboard, drawShootout, drawTicker } from './hud.js';
+import { drawBanner, drawTacticsCard, drawControlHints, drawControlledName, drawPenaltyHints, drawReplayTag, drawScoreboard, drawShootout, drawTicker } from './hud.js';
 import { drawFullTime, drawPause, drawTitle } from './screens.js';
 import { createInput, endFrame, wasPressed } from './input.js';
 import { chargePower, createControls, readControls, readPenaltyControls } from './controls.js';
 import { createAudio } from './audio.js';
 import { buildShot } from './shots.js';
+import { cycleFormation, cycleMentality } from './tactics.js';
+import { WEATHER_MODES } from './weather.js';
 import { toPitch } from './pitch.js';
 
 const canvas = document.getElementById('game');
@@ -19,7 +22,14 @@ const dpr = Math.min(2, window.devicePixelRatio || 1);
 canvas.width = Math.round(VIEW.width * dpr);
 canvas.height = Math.round(VIEW.height * dpr);
 
+const params = new URLSearchParams(location.search);
+const shotName = params.get('shot');
 const renderer = createRenderer(canvas, dpr);
+// The world is a three.js diorama on its own canvas under the HUD; ?flat=1, or a browser
+// without WebGL, falls back to the flat 2D pitch drawn on the HUD canvas itself.
+const worldCanvas = document.getElementById('world');
+const world = params.get('flat') ? null : createWorld3d(worldCanvas, dpr, { keepImage: !!shotName });
+if (!world) worldCanvas.hidden = true;
 const crowd = createCrowd();
 const audio = createAudio();
 const input = createInput(canvas, toPitch);
@@ -42,10 +52,12 @@ const state = {
 /** Scales the 1280x720 canvas to fit the window, letterboxed. */
 function fit() {
   const k = Math.min(window.innerWidth / VIEW.width, window.innerHeight / VIEW.height);
-  canvas.style.width = `${VIEW.width * k}px`;
-  canvas.style.height = `${VIEW.height * k}px`;
-  canvas.style.left = `${(window.innerWidth - VIEW.width * k) / 2}px`;
-  canvas.style.top = `${(window.innerHeight - VIEW.height * k) / 2}px`;
+  for (const c of [worldCanvas, canvas]) {
+    c.style.width = `${VIEW.width * k}px`;
+    c.style.height = `${VIEW.height * k}px`;
+    c.style.left = `${(window.innerWidth - VIEW.width * k) / 2}px`;
+    c.style.top = `${(window.innerHeight - VIEW.height * k) / 2}px`;
+  }
 }
 window.addEventListener('resize', fit);
 fit();
@@ -81,6 +93,10 @@ function handleMenus() {
   if (state.match.phase === PHASE_REPLAY && wasPressed(input, 'Space', 'Enter', 'KeyJ', 'KeyK')) state.match.replay.skip = true;
   if (wasPressed(input, 'KeyP', 'Escape')) state.screen = SCREEN_PAUSE;
   if (wasPressed(input, 'KeyH')) state.hints = !state.hints;
+  if (state.match.phase !== PHASE_PENALTIES && state.match.humanTeam !== null) {
+    if (wasPressed(input, 'KeyT')) status.textContent = `Shape: ${cycleFormation(state.match, state.match.humanTeam)}.`;
+    if (wasPressed(input, 'KeyM')) status.textContent = `Mentality: ${cycleMentality(state.match, state.match.humanTeam)}.`;
+  }
 }
 
 function update(frameDt) {
@@ -119,7 +135,18 @@ function draw(extra = {}) {
   const charge = title ? 0 : extra.power ?? (controls.charging ? chargePower(controls.charge) : 0);
   const replay = match.phase === PHASE_REPLAY;
   const pens = match.phase === PHASE_PENALTIES;
-  drawScene(renderer, replay ? replayFrame(match) : match, crowd, state.clock, { charge });
+  const shown = replay ? replayFrame(match) : match;
+  if (world) {
+    drawWorld3d(world, shown, state.clock, { charge, snap: !!shotName });
+    drawOverlay(renderer, state.clock, match.weather ? 0.62 * WEATHER_MODES[match.weather.mode].rainScale : 1);
+    const owner = shown.ball.owner;
+    if (owner && !title && !replay && match.phase !== PHASE_GOAL && match.phase !== PHASE_PENALTIES) {
+      const at = projectToScreen(world, owner.x, owner.y, 5.6);
+      if (at.visible) drawOwnerTag(ctx, owner, at.x, at.y);
+    }
+  } else {
+    drawScene(renderer, shown, crowd, state.clock, { charge });
+  }
   if (title) {
     drawTitle(ctx, state.difficulty, state.clock);
     return;
@@ -127,6 +154,7 @@ function draw(extra = {}) {
   drawScoreboard(ctx, match);
   if (replay) drawReplayTag(ctx, state.clock);
   else drawControlledName(ctx, match.controlled, match);
+  if (!pens && !replay && match.phase !== PHASE_FULLTIME) drawTacticsCard(ctx, match, match.humanTeam ?? 0);
   if (pens) drawShootout(ctx, match);
   if (pens) drawPenaltyHints(ctx, match, controls.charging);
   else if (!replay && match.phase !== PHASE_FULLTIME && match.phase !== PHASE_GOAL) drawControlHints(ctx, match, state.hints, controls.charging);
@@ -136,8 +164,6 @@ function draw(extra = {}) {
   if (state.screen === SCREEN_PAUSE) drawPause(ctx);
 }
 
-const params = new URLSearchParams(location.search);
-const shotName = params.get('shot');
 if (shotName) {
   // A screenshot scene: one still frame of a match played forward from the seed.
   const scene = buildShot(shotName, Number(params.get('seed') ?? 1));

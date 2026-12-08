@@ -23,6 +23,7 @@ const CONTROLS = [
   ['J / Space', 'hold to wind up, release to shoot'],
   ['Q', 'switch to the nearest teammate'],
   ['Mouse', 'click to pass, right-hold to shoot'],
+  ['T · M', 'change shape · mentality'],
   ['P · H', 'pause · show or hide the keys'],
 ];
 
@@ -64,7 +65,7 @@ export function drawTitle(ctx, difficulty, time) {
   ctx.fillText('The rainy-season final of the kampung league.', x, 412);
   ctx.fillStyle = MUTED;
   ctx.font = '500 16px system-ui, sans-serif';
-  ctx.fillText(`${TEAMS[0].name} against ${TEAMS[1].name}: six a side, one muddy pitch.`, x, 442);
+  ctx.fillText(`${TEAMS[0].name} against ${TEAMS[1].name}: eleven a side, one muddy pitch.`, x, 442);
 
   const levels = ['easy', 'normal', 'hard'];
   levels.forEach((level, i) => {
@@ -86,11 +87,11 @@ export function drawTitle(ctx, difficulty, time) {
 
   // How to play, on a board to the right.
   const px = 836;
-  const py = 150;
-  board(ctx, px, py, 364, 420, 12, 0.9);
+  const py = 120;
+  board(ctx, px, py, 364, 470, 12, 0.9);
   paintLettering(ctx, 'HOW TO PLAY', px + 26, py + 40, 22, { align: 'left', fill: AMBER, shadow: null, seed: 17 });
   CONTROLS.forEach(([key, what], i) => {
-    const y = py + 92 + i * 40;
+    const y = py + 90 + i * 40;
     keycap(ctx, key, px + 112, y);
     ctx.textAlign = 'left';
     ctx.fillStyle = INK;

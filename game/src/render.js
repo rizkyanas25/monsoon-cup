@@ -287,12 +287,14 @@ function drawRainRings(ctx, time) {
   }
 }
 
-function drawRain(ctx, drops, time) {
+function drawRain(ctx, drops, time, density = 1) {
+  const count = Math.round(drops.length * clamp(density, 0, 1));
   for (const near of [false, true]) {
     ctx.strokeStyle = near ? 'rgba(205,225,255,0.38)' : 'rgba(190,212,255,0.22)';
     ctx.lineWidth = near ? 1.5 : 1;
     ctx.beginPath();
-    for (const d of drops) {
+    for (let i = 0; i < count; i += 1) {
+      const d = drops[i];
       if (d.near !== near) continue;
       const fall = near ? 900 : 560;
       const len = (near ? 22 : 12) * d.s;
@@ -306,10 +308,8 @@ function drawRain(ctx, drops, time) {
 }
 
 /** The name of the player on the ball, in a tag in the team's colour above the head. */
-function drawOwnerTag(ctx, p) {
+export function drawOwnerTag(ctx, p, x = toScreenX(p.x), y = toScreenY(p.y) - 32) {
   const team = TEAMS[p.team];
-  const x = toScreenX(p.x);
-  const y = toScreenY(p.y) - 32;
   const text = `${p.name} #${p.number}`;
   ctx.font = 'bold 11px system-ui, sans-serif';
   const w = ctx.measureText(text).width + 12;
@@ -402,4 +402,15 @@ export function drawScene(renderer, match, crowd, time, view = {}) {
   ctx.restore();
   drawGrade(ctx);
   drawRain(ctx, renderer.drops, time);
+}
+
+/**
+ * The screen-space layer drawn over the 3D world: clears the 2D canvas, then the falling rain.
+ * The HUD is drawn on top of it after.
+ */
+export function drawOverlay(renderer, time, density = 1) {
+  const { ctx, dpr } = renderer;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, VIEW.width, VIEW.height);
+  drawRain(ctx, renderer.drops, time, density);
 }

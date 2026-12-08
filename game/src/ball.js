@@ -2,6 +2,7 @@
 // drag, bounces, and reports when it crosses a line: a goal between the posts and under the bar,
 // a post or crossbar hit, or out for a throw-in, corner or goal kick.
 import { BALL, PITCH, PUDDLE_DRAG, inPuddle } from './config.js';
+import { WEATHER_MODES, applyWindDrift } from './weather.js';
 
 export const OUT_NONE = 0;
 export const OUT_GOAL = 1;
@@ -44,7 +45,7 @@ const POST_RADIUS = 0.12;
  * Advances the ball one step and returns what happened at the lines:
  * { out: OUT_*, side: 0 left goal line / 1 right goal line (OUT_GOAL, OUT_END), woodwork: bool }.
  */
-export function stepBall(ball, dt) {
+export function stepBall(ball, dt, weather = null) {
   const result = { out: OUT_NONE, side: -1, woodwork: false, bounced: 0, puddle: false };
   // A carried ball does not fly, but a dribble over a line still counts: out, or a goal.
   if (ball.owner !== null) {
@@ -53,7 +54,7 @@ export function stepBall(ball, dt) {
     return carried;
   }
 
-  // Curl bends the flight sideways while the ball is in the air.
+  // Curl and monsoon wind bend the flight sideways while the ball is in the air.
   if (ball.z > 0.05 && ball.spin !== 0) {
     const speed = ballSpeed(ball);
     if (speed > 0.1) {
@@ -62,6 +63,7 @@ export function stepBall(ball, dt) {
     }
     ball.spin *= 1 - 0.8 * dt;
   }
+  applyWindDrift(ball, weather, dt);
 
   const prevX = ball.x;
   ball.x += ball.vx * dt;
@@ -89,7 +91,8 @@ export function stepBall(ball, dt) {
     const speed = ballSpeed(ball);
     // Standing water grabs a rolling ball.
     result.puddle = inPuddle(ball.x, ball.y);
-    const friction = BALL.groundFriction * (result.puddle ? PUDDLE_DRAG : 1);
+    const wBoost = weather ? WEATHER_MODES[weather.mode]?.dragBoost ?? 1 : 1;
+    const friction = BALL.groundFriction * (result.puddle ? PUDDLE_DRAG * wBoost : 1);
     if (speed > 0) {
       const slowed = Math.max(0, speed - friction * dt);
       ball.vx *= slowed / speed;

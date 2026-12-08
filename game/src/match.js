@@ -10,6 +10,8 @@ import { createRandom } from './random.js';
 import { clamp, dist } from './vec.js';
 import { createFx, shake, skid, splash, spray, stepFx } from './fx.js';
 import { startShootout, stepShootout } from './penalties.js';
+import { createTeamTactics, recordPossessionChain, tacticalHomeSpot } from './tactics.js';
+import { createWeather, triggerGoalLightning, updateWeather } from './weather.js';
 
 export const PHASE_KICKOFF = 'kickoff';
 export const PHASE_PLAY = 'play';
@@ -49,6 +51,8 @@ export function createMatch({ seed = 7, humanTeam = 0, difficulty = 'normal' } =
     stats: { shots: [0, 0], onTarget: [0, 0], passes: [0, 0], possession: [0, 0], tackles: [0, 0], saves: [0, 0] },
     sounds: [],
     fx: createFx(seed),
+    tactics: createTeamTactics(),
+    weather: createWeather(),
     freeze: 0,
     pendingAction: null,
     scorePop: null,
@@ -59,15 +63,17 @@ export function createMatch({ seed = 7, humanTeam = 0, difficulty = 'normal' } =
     onShot: null,
     onPass: null,
   };
-  match.onShot = (player) => {
+  match.onShot = (player, flow = false) => {
     match.stats.shots[player.team] += 1;
     match.ball.fromShot = true;
+    match.ball.flowShot = flow;
     match.sounds.push({ kind: 'kick', power: 1 });
     match.excitement = Math.min(1, match.excitement + 0.35);
   };
   match.onPass = (player) => {
     match.stats.passes[player.team] += 1;
     match.ball.fromShot = false;
+    match.ball.flowShot = false;
     match.sounds.push({ kind: 'kick', power: 0.45 });
   };
   if (humanTeam !== null) match.controlled = match.players.find((p) => p.team === humanTeam && p.role === 'striker');
@@ -102,7 +108,7 @@ export function setupKickoff(match, team) {
   match.phaseTime = 0;
   placeBall(match.ball, PITCH.length / 2, PITCH.width / 2);
   for (const p of match.players) {
-    const home = homeSpot(p.team, p.slot);
+    const home = tacticalHomeSpot(match, p);
     const own = p.team === 0 ? Math.min(home.x, PITCH.length / 2 - 3) : Math.max(home.x, PITCH.length / 2 + 3);
     p.x = own;
     p.y = home.y;
@@ -144,12 +150,15 @@ function heavyTouch(match, player) {
 
 function giveBall(match, player) {
   const ball = match.ball;
+  const prevOwnerTeam = ball.lastTouch ? ball.lastTouch.team : null;
   // A keeper may take it in hand only off the other side (a save, a catch, a loose ball they
   // played), never from a teammate's back-pass.
   player.inHands = player.role === 'keeper' && (!ball.lastTouch || ball.lastTouch.team !== player.team);
   ball.owner = player;
   ball.lastTouch = player;
   ball.fromShot = false;
+  ball.flowShot = false;
+  recordPossessionChain(match, player, prevOwnerTeam);
   // A moment to settle the ball before anyone can nick it back off them standing up.
   player.shielded = 0.5;
   player.holding = 0;
@@ -220,6 +229,7 @@ function handleOut(match, out) {
     match.goalTeam = scorerTeam;
     match.roar = 1;
     match.excitement = 1;
+    triggerGoalLightning(match);
     match.sounds.push({ kind: 'roar' });
     for (const p of match.players) {
       p.celebrating = p.team === scorerTeam ? MATCH.goalPauseSeconds : 0;
@@ -486,7 +496,8 @@ export function stepMatch(match, control) {
     carryBall(match.ball, match.ball.owner);
     match.stats.possession[match.ball.owner.team] += dt;
   }
-  const out = stepBall(match.ball, dt);
+  const out = stepBall(match.ball, dt, match.weather);
+  updateWeather(match, dt);
   ballSpray(match, out, kickFrom);
   wetFeet(match);
   if (out.woodwork) {
@@ -650,7 +661,7 @@ function celebrate(match, dt) {
   const mates = match.players
     .filter((p) => p.team === team && p.role !== 'keeper' && p !== lead)
     .sort((a, b) => dist(a, lead ?? a) - dist(b, lead ?? b));
-  const delays = [0.2, 0.26, 0.31, 0.35, 0.38, 0.4];
+  const delays = [0.2, 0.24, 0.28, 0.32, 0.36, 0.4, 0.44, 0.48, 0.52, 0.56];
   for (const p of match.players) {
     p.sprinting = false;
     let wx = 0;

@@ -1,6 +1,7 @@
 // Players: their bodies, movement and stamina, and the three things a player does with the ball:
 // dribble it, pass it and shoot it. Both the person's input and the computer's AI call these.
 import { BALL, FORMATION, PASS, PITCH, PLAYER, SHOT, TEAMS } from './config.js';
+import { FORMATIONS } from './tactics.js';
 import { kickBall } from './ball.js';
 import { clamp, dist, normalize } from './vec.js';
 
@@ -17,8 +18,9 @@ export function ownGoal(team) {
 }
 
 /** A formation spot turned into pitch metres for this team. */
-export function homeSpot(team, slot) {
-  const spot = FORMATION[slot];
+export function homeSpot(team, slot, formationKey = '4-3-3') {
+  const slots = FORMATIONS[formationKey] ?? FORMATION;
+  const spot = slots[slot] ?? slots[0];
   const x = team === 0 ? spot.x * PITCH.length : (1 - spot.x) * PITCH.length;
   return { x, y: spot.y * PITCH.width };
 }
@@ -181,13 +183,13 @@ export function passTo(ball, player, tx, ty, lofted = false) {
  * A shot at the goal the player attacks. power is 0..1 from how long the button was held; aimY
  * shifts the aim across the goal mouth in metres; a full charge rises, an overcharge sails.
  */
-export function shootAt(ball, player, power, aimY, curl = 0) {
+export function shootAt(ball, player, power, aimY, curl = 0, powerBonus = 0) {
   const goal = targetGoal(player.team);
   const tx = goal.x;
   const ty = clamp(goal.y + aimY, goal.y - PITCH.goalWidth / 2 - 1, goal.y + PITCH.goalWidth / 2 + 1);
-  const p = clamp(power, 0, 1);
+  const p = clamp(power + powerBonus, 0, 1.15);
   const speed = SHOT.minSpeed + (SHOT.maxSpeed - SHOT.minSpeed) * p;
-  const lift = SHOT.minLift + (SHOT.maxLift - SHOT.minLift) * p * p;
+  const lift = SHOT.minLift + (SHOT.maxLift - SHOT.minLift) * Math.min(1, p) * Math.min(1, p);
   kickBall(ball, tx - ball.x, ty - ball.y, speed, lift, curl);
   ball.lastTouch = player;
   player.kickCooldown = PLAYER.kickCooldown;

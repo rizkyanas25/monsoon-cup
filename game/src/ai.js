@@ -3,7 +3,8 @@
 // shape that slides with the ball, and the player on the ball weighs a shot, a pass or a dribble.
 import { GOALKEEPER, PITCH, PLAYER } from './config.js';
 import { ballAt, ballSpeed } from './ball.js';
-import { attackDir, homeSpot, keeperInHands, ownGoal, passTo, shootAt, targetGoal, topSpeed } from './players.js';
+import { attackDir, keeperInHands, ownGoal, passTo, shootAt, targetGoal, topSpeed } from './players.js';
+import { MENTALITIES, applyTacticalLine, consumeFlowShotBonus, tacticalHomeSpot } from './tactics.js';
 import { clamp, dirTo, dist, distToSegment, lerp } from './vec.js';
 
 /** Seconds a player needs to reach a point at its top speed. */
@@ -119,8 +120,10 @@ function decideOnBall(match, owner, level) {
     const goal = targetGoal(owner.team);
     const far = keeper && keeper.y < goal.y ? 1 : -1;
     const aim = far * rng.range(1.6, PITCH.goalWidth / 2 - 0.6);
-    shootAt(match.ball, owner, rng.range(0.45, 0.88), aim, rng.range(-3, 3));
-    match.onShot(owner);
+    const flowBonus = consumeFlowShotBonus(match, owner);
+    const curl = flowBonus > 0 ? far * 4.8 : rng.range(-3, 3);
+    shootAt(match.ball, owner, rng.range(0.45, 0.88), aim, curl, flowBonus);
+    match.onShot(owner, flowBonus > 0);
     return;
   }
   const pass = bestPass(match, owner);
@@ -134,22 +137,22 @@ function decideOnBall(match, owner, level) {
 /** Where a player stands in the team's shape, given who has the ball and where it is. */
 function shapeSpot(match, player) {
   const ball = match.ball;
-  const home = homeSpot(player.team, player.slot);
+  const home = tacticalHomeSpot(match, player);
   const dir = attackDir(player.team);
   const owner = ball.owner;
   const attacking = owner !== null ? owner.team === player.team : match.lastPossession === player.team;
-  const push = attacking ? 0.24 : -0.04;
-  let x = home.x + dir * push * PITCH.length + (ball.x - PITCH.length / 2) * (attacking ? 0.42 : 0.5);
-  let y = lerp(home.y, ball.y, player.role === 'back' ? 0.22 : 0.33);
+  const push = attacking ? 0.22 : -0.04;
+  let x = home.x + dir * push * PITCH.length + (ball.x - PITCH.length / 2) * (attacking ? 0.42 : 0.48);
+  let y = lerp(home.y, ball.y, player.role === 'back' ? 0.2 : 0.3);
   if (!attacking) {
     // Defenders stay goal-side of the ball.
     const goalSide = player.team === 0 ? Math.min(x, ball.x - 2) : Math.max(x, ball.x + 2);
     x = player.role === 'back' || player.role === 'mid' ? goalSide : x;
   } else if (player.role === 'striker' || player.role === 'wing') {
     // Runners stretch the line and drift into space ahead.
-    x += dir * 6 * Math.sin(match.time * 0.4 + player.slot);
+    x += dir * 5.5 * Math.sin(match.time * 0.4 + player.slot);
   }
-  return { x: clamp(x, 3, PITCH.length - 3), y: clamp(y, 3, PITCH.width - 3) };
+  return applyTacticalLine(match, player, { x: clamp(x, 3, PITCH.length - 3), y: clamp(y, 3, PITCH.width - 3) }, attacking);
 }
 
 /** The keeper: hold a spot on the line between ball and goal, come out for loose balls, save shots. */
@@ -277,7 +280,8 @@ export function aiIntent(match, player, roles, dt) {
       target = { x: ball.x + back.x * 0.5, y: ball.y + back.y * 0.5 };
     }
     const u = dirTo(player, target);
-    const s = topSpeed(player, level.speedScale * (opponentsHave ? level.press : 1));
+    const pressScale = MENTALITIES[match.tactics?.[player.team]?.mentality ?? 'balanced']?.pressScale ?? 1;
+    const s = topSpeed(player, level.speedScale * (opponentsHave ? level.press * pressScale : 1));
     return { wx: u.x * s, wy: u.y * s, sprint: player.stamina > 0.2 };
   }
   if (player === cover && opponentsHave) {
