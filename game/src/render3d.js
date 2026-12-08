@@ -192,7 +192,7 @@ function cameraTarget(match, time) {
     const lx = lead ? (gx + toWX(lead.x)) / 2 : gx * 0.85;
     const lz = lead ? toWZ(lead.y) * 0.6 : 0;
     const wide = { pos: [bx * 0.08, 66, 90], look: [bx * 0.12, 0, 2.5] };
-    const close = { pos: [lx - Math.sign(gx) * 16, 22, lz + 36], look: [lx + Math.sign(gx) * 2, 1.2, lz] };
+    const close = { pos: [lx - Math.sign(gx) * 16, 22, lz + 36], look: [lx - Math.sign(gx) * 7, 1.2, lz + 2] };
     const mix = (a, c) => a.map((v, i) => v + (c[i] - v) * k);
     return { pos: mix(wide.pos, close.pos), look: mix(wide.look, close.look), fov: 35 - 3 * k, focus: 0.5 };
   }

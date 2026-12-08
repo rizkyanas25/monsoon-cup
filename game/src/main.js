@@ -5,7 +5,7 @@ import { PHASE_FULLTIME, PHASE_GOAL, PHASE_PENALTIES, PHASE_REPLAY, createMatch,
 import { createRenderer, drawOverlay, drawOwnerTag, drawScene } from './render.js';
 import { createWorld3d, drawWorld3d, projectToScreen } from './render3d.js';
 import { createCrowd } from './crowd.js';
-import { drawBanner, drawTacticsCard, drawControlHints, drawControlledName, drawPenaltyHints, drawReplayTag, drawScoreboard, drawShootout, drawTicker } from './hud.js';
+import { drawBanner, drawTacticsCard, drawControlHints, drawPenaltyHints, drawReplayTag, drawScoreboard, drawShootout, drawTicker } from './hud.js';
 import { drawFullTime, drawPause, drawTitle } from './screens.js';
 import { createInput, endFrame, wasPressed } from './input.js';
 import { chargePower, createControls, readControls, readPenaltyControls } from './controls.js';
@@ -151,9 +151,10 @@ function draw(extra = {}) {
     drawTitle(ctx, state.difficulty, state.clock);
     return;
   }
-  drawScoreboard(ctx, match);
+  const fulltime = match.phase === PHASE_FULLTIME;
+  // The full-time card carries the score itself, so the match HUD steps aside for it.
+  if (!fulltime) drawScoreboard(ctx, match);
   if (replay) drawReplayTag(ctx, state.clock);
-  else drawControlledName(ctx, match.controlled, match);
   if (!pens && !replay && match.phase !== PHASE_FULLTIME) drawTacticsCard(ctx, match, match.humanTeam ?? 0);
   if (pens) drawShootout(ctx, match);
   if (pens) drawPenaltyHints(ctx, match, controls.charging);

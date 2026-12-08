@@ -189,20 +189,20 @@ function buildGoal(mats, scene, side, netMap) {
   const stay = new THREE.CylinderGeometry(0.12, 0.12, Math.hypot(d, h), 8);
   const band = new THREE.CylinderGeometry(0.29, 0.29, 0.14, 10);
   for (const sz of [-hw, hw]) {
-    addMesh(mats, g, post, '#f1dc96', { x, y: (h + 0.24) / 2, z: sz, outline: 0.07 });
+    addMesh(mats, g, post, '#fff0b8', { x, y: (h + 0.24) / 2, z: sz, outline: 0.07 });
     // Rattan lashings: darker bands up the post, the bamboo's knots.
     for (const by of [0.5, 1.4, 2.3]) addMesh(mats, g, band, '#9c7a3e', { x, y: by * (h / 2.45), z: sz, cast: false });
     // A back stay from the crossbar down to the ground behind the line.
     addMesh(mats, g, stay, '#cdb46c', { x: x + dir * (d / 2), y: h / 2, z: sz, rz: dir * Math.atan2(d, h), outline: 0.04 });
   }
-  addMesh(mats, g, bar, '#f1dc96', { x, y: h, z: 0, rx: Math.PI / 2, outline: 0.07 });
+  addMesh(mats, g, bar, '#fff0b8', { x, y: h, z: 0, rx: Math.PI / 2, outline: 0.07 });
   addMesh(mats, g, new THREE.CylinderGeometry(0.12, 0.12, hw * 2, 8), '#cdb46c', { x: x + dir * d, y: 0.1, z: 0, rx: Math.PI / 2, outline: 0.03 });
 
   // The net: a roof sloping down to the back, a back panel and two sides, all one mesh texture.
   const net = new THREE.Group();
   net.position.set(x, 0, 0);
   const mesh = (w, hh) => {
-    const m = new THREE.MeshBasicMaterial({ map: netMap.clone(), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, depthWrite: false, opacity: 0.85 });
+    const m = new THREE.MeshBasicMaterial({ map: netMap.clone(), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, depthWrite: false });
     m.map.repeat.set(w / 0.42, hh / 0.42);
     m.map.needsUpdate = true;
     return m;
@@ -265,7 +265,7 @@ const PUDDLE_FRAG = `
     vec3 view = normalize(cameraPosition - vWorld);
     // The sky it mirrors: deep navy, lifting toward the horizon at grazing angles.
     float graze = 1.0 - clamp(view.y, 0.0, 1.0);
-    vec3 col = mix(vec3(0.12, 0.19, 0.3), vec3(0.22, 0.32, 0.46), floor(graze * 3.0 + 0.4) / 3.0);
+    vec3 col = mix(vec3(0.17, 0.26, 0.4), vec3(0.3, 0.42, 0.58), floor(graze * 3.0 + 0.4) / 3.0);
     // Shallow water near the edge shows a little mud through it.
     col = mix(col, vec3(0.12, 0.095, 0.07), smoothstep(0.62, 0.9, r) * 0.55);
     // Lamp glints: the reflection of each lamp, quantised into a hard toon highlight.

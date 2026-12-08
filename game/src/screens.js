@@ -24,6 +24,7 @@ const CONTROLS = [
   ['Q', 'switch to the nearest teammate'],
   ['Mouse', 'click to pass, right-hold to shoot'],
   ['T · M', 'change shape · mentality'],
+  ['FLOW', '3 passes in a row: a harder next shot'],
   ['P · H', 'pause · show or hide the keys'],
 ];
 
@@ -87,8 +88,8 @@ export function drawTitle(ctx, difficulty, time) {
 
   // How to play, on a board to the right.
   const px = 836;
-  const py = 120;
-  board(ctx, px, py, 364, 470, 12, 0.9);
+  const py = 100;
+  board(ctx, px, py, 400, 510, 12, 0.9);
   paintLettering(ctx, 'HOW TO PLAY', px + 26, py + 40, 22, { align: 'left', fill: AMBER, shadow: null, seed: 17 });
   CONTROLS.forEach(([key, what], i) => {
     const y = py + 90 + i * 40;
@@ -274,10 +275,16 @@ export function drawFullTime(ctx, match, time) {
     ctx.fillText(line, sx, sy + 66);
   }
 
-  const scorers = match.events.filter((e) => e.text.startsWith('GOAL')).slice(-5);
+  // Every goal, each side's in its own column either side of the middle: "Fajar #9 28'".
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillStyle = INK;
-  scorers.forEach((e, i) => ctx.fillText(`${e.minute}'  ${e.text}`, cx, 552 + i * 17));
+  for (const team of [0, 1]) {
+    const tag = `GOAL ${TEAMS[team].short}: `;
+    const goals = match.events.filter((e) => e.text.startsWith(tag)).slice(0, 5);
+    ctx.textAlign = team === 0 ? 'right' : 'left';
+    goals.forEach((e, i) => ctx.fillText(team === 0 ? `${e.text.slice(tag.length)}  ${e.minute}'` : `${e.minute}'  ${e.text.slice(tag.length)}`, cx + (team === 0 ? -18 : 18), 552 + i * 17));
+  }
+  ctx.textAlign = 'center';
   ctx.globalAlpha = 0.8 + 0.2 * Math.sin(time * 3.2);
   paintLettering(ctx, 'PRESS ENTER FOR A REMATCH', cx, 648, 18, { fill: CREAM, seed: 5 });
   ctx.globalAlpha = 1;

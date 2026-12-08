@@ -1,9 +1,9 @@
-// The heads-up display: the scoreboard (a dark painted board, the score brush-lettered), the
-// clock and the possession bar, the announcements (GOAL! slams in with the scorer under it, a
+// The heads-up display: one scoreboard pill at the top (club badges, the brush-lettered score,
+// the clock), the bench line and the ticker bottom left, the key hints bottom right, the announcements (GOAL! slams in with the scorer under it, a
 // save pops, a restart just fades), and the ticker of the match's events.
 import { PENALTY, PITCH, TEAMS, VIEW } from './config.js';
 import { FIELD, toScreenX, toScreenY } from './pitch.js';
-import { clockMinutes, possessionShare } from './match.js';
+import { clockMinutes } from './match.js';
 import { humanRole } from './penalties.js';
 import { MENTALITIES } from './tactics.js';
 import { WEATHER_MODES } from './weather.js';
@@ -41,64 +41,53 @@ export function board(ctx, x, y, w, h, r = 8, alpha = 0.92) {
 }
 
 export function drawScoreboard(ctx, match) {
+  // One pill at the top centre, nothing else up there: the club badges either side of the
+  // brush-painted score, then the clock. Full names wait for kick-off and full time.
   const cx = VIEW.width / 2;
-  const y = 8;
-  board(ctx, cx - 262, y, 524, 48, 10);
+  const y = 10;
+  board(ctx, cx - 168, y, 336, 44, 12);
   ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
   for (const team of [0, 1]) {
     const t = TEAMS[team];
-    const side = team === 0 ? -1 : 1;
+    const bx = team === 0 ? cx - 134 : cx + 42;
     ctx.fillStyle = t.kit;
-    roundRect(ctx, cx + side * 222 - 16, y + 11, 32, 26, 5);
+    roundRect(ctx, bx - 18, y + 9, 36, 26, 6);
     ctx.fill();
     ctx.fillStyle = t.trim;
     ctx.font = '800 12px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(t.short, cx + side * 222, y + 24.5);
-    ctx.fillStyle = '#efe6d2';
-    ctx.font = '700 14px system-ui, sans-serif';
-    ctx.textAlign = team === 0 ? 'right' : 'left';
-    ctx.fillText(t.name, cx + side * 62, y + 24);
+    ctx.fillText(t.short, bx, y + 22.5);
   }
-  // The score, brush-painted; the side that just scored pops and glows in its colour.
+  // The score; the side that just scored pops and glows in its colour.
   const pop = match.scorePop;
   for (const team of [0, 1]) {
-    const x = cx + (team === 0 ? -24 : 24);
+    const x = cx - 66 + team * 52;
     let s = 1;
     if (pop && pop.team === team && pop.t < 1.5) {
       s = 1 + 0.35 * (1 - easeOut(pop.t / 0.3));
-      const glow = ctx.createRadialGradient(x, y + 24, 0, x, y + 24, 30);
+      const glow = ctx.createRadialGradient(x, y + 22, 0, x, y + 22, 30);
       glow.addColorStop(0, hexA(TEAMS[team].kit, 0.5 * (1 - pop.t / 1.5)));
       glow.addColorStop(1, hexA(TEAMS[team].kit, 0));
       ctx.fillStyle = glow;
-      ctx.fillRect(x - 30, y - 6, 60, 60);
+      ctx.fillRect(x - 30, y - 8, 60, 60);
     }
     ctx.save();
-    ctx.translate(x, y + 24);
+    ctx.translate(x, y + 23);
     ctx.scale(s, s);
     paintLettering(ctx, String(match.score[team]), 0, 0, 24, { fill: CREAM, shadow: null, seed: 4 + team, weight: 1.25 });
     ctx.restore();
   }
-  paintLettering(ctx, '-', cx, y + 25, 22, { fill: '#8a7a60', outline: null, shadow: null });
-
-  // The clock, beside the board.
-  board(ctx, cx + 272, y + 6, 96, 36, 8);
+  paintLettering(ctx, '-', cx - 40, y + 24, 20, { fill: '#8a7a60', outline: null, shadow: null });
+  // The clock, after a divider.
+  ctx.fillStyle = BOARD_EDGE;
+  ctx.fillRect(cx + 72, y + 10, 2, 24);
   ctx.fillStyle = AMBER;
   ctx.font = 'bold 18px ui-monospace, Menlo, monospace';
-  ctx.textAlign = 'center';
-  const minutes = clockMinutes(match);
-  ctx.fillText(`${String(minutes).padStart(2, '0')}'`, cx + 304, y + 25);
+  ctx.textAlign = 'left';
+  ctx.fillText(`${String(clockMinutes(match)).padStart(2, '0')}'`, cx + 84, y + 23);
   ctx.fillStyle = '#b9ab90';
   ctx.font = '700 11px system-ui, sans-serif';
-  ctx.fillText(match.half === 1 ? '1ST' : '2ND', cx + 344, y + 25);
-
-  // Possession, under the board.
-  const [home, away] = possessionShare(match);
-  const bw = 240;
-  ctx.fillStyle = TEAMS[0].kit;
-  ctx.fillRect(cx - bw / 2, y + 52, (bw * home) / 100, 4);
-  ctx.fillStyle = TEAMS[1].kit;
-  ctx.fillRect(cx - bw / 2 + (bw * home) / 100, y + 52, (bw * away) / 100, 4);
+  ctx.fillText(match.half === 1 ? '1H' : '2H', cx + 130, y + 23);
 }
 
 /** '#rrggbb' with an alpha, for gradients in a club colour. */
@@ -171,19 +160,6 @@ export function drawTicker(ctx, match) {
   });
 }
 
-/** The name of the player the person controls, top left, and a reminder of the keys early on. */
-export function drawControlledName(ctx, player, match) {
-  if (!player) return;
-  board(ctx, 12, 12, 138, 36, 8);
-  ctx.fillStyle = TEAMS[player.team].kit;
-  ctx.fillRect(22, 22, 5, 16);
-  ctx.fillStyle = '#efe6d2';
-  ctx.font = '800 13px system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`#${player.number} ${player.name.toUpperCase()}`, 34, 30.5);
-}
-
 /**
  * The keys that matter right now, as one line on the strip of grass below the bottom touchline,
  * right-aligned to the corner: what you can do with the ball when you have it, how to win it back
@@ -194,8 +170,8 @@ export function drawControlHints(ctx, match, open, charging) {
   if (!open || !player) return;
   const onBall = match.ball.owner === player;
   const items = onBall
-    ? [['SPACE', 'shoot', true], ['K', 'pass'], ['L', 'lob'], ['SHIFT', 'sprint']]
-    : [['K', 'tackle'], ['Q', 'switch'], ['SHIFT', 'sprint'], ['T', 'shape'], ['M', 'mentality']];
+    ? [['SPACE', 'shoot', true], ['K', 'pass'], ['L', 'lob'], ['SHIFT', 'sprint'], ['P', 'pause']]
+    : [['K', 'tackle'], ['Q', 'switch'], ['SHIFT', 'sprint'], ['T', 'shape'], ['M', 'mentality'], ['P', 'pause']];
   drawKeyLine(ctx, items, charging);
 }
 
@@ -250,7 +226,7 @@ export function drawShootout(ctx, match) {
   const gap = n > 7 ? 15 : 20;
   const w = 120 + n * gap;
   const cx = VIEW.width / 2;
-  const y = 70;
+  const y = 62;
   board(ctx, cx - w / 2, y, w, 52, 8);
   ctx.textBaseline = 'middle';
   for (const team of [0, 1]) {
@@ -317,61 +293,60 @@ export function drawReplayTag(ctx, time) {
 }
 
 /**
- * The bench card, top right: the person's shape and mentality (T and M change them), the
- * pass-chain flow (three passes in a row charge the next shot), and tonight's weather and wind.
+ * The bench line, bottom left above the ticker: the person's shape and mentality (T and M change
+ * them), the pass-chain flow (three passes in a row charge the next shot; the pips glow green
+ * when it is ready), and tonight's weather with the wind as an arrow.
  */
 export function drawTacticsCard(ctx, match, team = 0) {
   const tac = match.tactics?.[team];
   if (!tac) return;
-  const x = VIEW.width - 262;
-  const y = 12;
-  board(ctx, x, y, 250, 58, 9);
+  const w = match.weather;
+  const x = 150;
+  const y = VIEW.height - 140;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
+  ctx.font = '800 12px system-ui, sans-serif';
+  const shape = tac.formation;
+  const mood = MENTALITIES[tac.mentality].label;
+  const weather = w ? WEATHER_MODES[w.mode].label : '';
+  const wShape = ctx.measureText(shape).width;
+  const wMood = ctx.measureText(mood).width;
+  const wWeather = ctx.measureText(weather).width;
+  const width = 26 + wShape + 10 + wMood + 18 + 74 + (w ? 18 + 24 + wWeather : 0) + 12;
+  board(ctx, x, y - 13, width, 26, 7, 0.82);
   ctx.fillStyle = TEAMS[team].kit;
-  ctx.fillRect(x + 10, y + 10, 4, 16);
+  ctx.fillRect(x + 9, y - 6, 4, 12);
+  let cx = x + 20;
   ctx.fillStyle = CREAM;
-  ctx.font = '800 14px system-ui, sans-serif';
-  ctx.fillText(tac.formation, x + 20, y + 18.5);
-  const shape = ctx.measureText(tac.formation).width;
+  ctx.fillText(shape, cx, y + 0.5);
+  cx += wShape + 10;
   ctx.fillStyle = AMBER;
-  ctx.font = '800 11px system-ui, sans-serif';
-  ctx.fillText(MENTALITIES[tac.mentality].label, x + 28 + shape, y + 18.5);
-  // Flow: three pips, lit by the current pass chain; all glowing when the bonus is ready.
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#b9ab90';
-  ctx.font = '700 10px system-ui, sans-serif';
-  ctx.fillText('FLOW', x + 202, y + 18.5);
+  ctx.fillText(mood, cx, y + 0.5);
+  cx += wMood + 18;
+  ctx.fillStyle = tac.flowReady ? '#7ef0b0' : '#b9ab90';
+  ctx.fillText('FLOW', cx, y + 0.5);
   for (let i = 0; i < 3; i += 1) {
     const lit = tac.flowReady || i < tac.chain;
-    ctx.fillStyle = tac.flowReady ? '#7ef0b0' : lit ? AMBER : 'rgba(255,241,208,0.18)';
+    ctx.fillStyle = tac.flowReady ? '#7ef0b0' : lit ? AMBER : 'rgba(255,241,208,0.22)';
     ctx.beginPath();
-    ctx.arc(x + 212 + i * 12, y + 18.5, 4, 0, Math.PI * 2);
+    ctx.arc(cx + 44 + i * 11, y, 4, 0, Math.PI * 2);
     ctx.fill();
   }
-  const w = match.weather;
+  cx += 74;
   if (!w) return;
-  const mode = WEATHER_MODES[w.mode];
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#9fc4ff';
-  ctx.font = '800 11px system-ui, sans-serif';
-  ctx.fillText(mode.label, x + 20, y + 41);
-  // Wind as an arrow in screen space, longer when it blows harder.
-  const ax = x + 104;
-  const ay = y + 41;
+  // Wind as an arrow, longer when it blows harder, then the weather by name.
+  const ax = cx + 18;
   const len = 6 + 5 * Math.hypot(w.windX, w.windY);
   const ang = Math.atan2(w.windY, w.windX);
+  const tipX = ax + (Math.cos(ang) * len) / 2;
+  const tipY = y + (Math.sin(ang) * len) / 2;
   ctx.strokeStyle = '#9fc4ff';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(ax - Math.cos(ang) * len / 2, ay - Math.sin(ang) * len / 2);
-  ctx.lineTo(ax + Math.cos(ang) * len / 2, ay + Math.sin(ang) * len / 2);
-  ctx.lineTo(ax + Math.cos(ang - 2.6) * 4 + Math.cos(ang) * len / 2, ay + Math.sin(ang - 2.6) * 4 + Math.sin(ang) * len / 2);
+  ctx.moveTo(ax - (Math.cos(ang) * len) / 2, y - (Math.sin(ang) * len) / 2);
+  ctx.lineTo(tipX, tipY);
+  ctx.lineTo(tipX + Math.cos(ang + 2.6) * 4, tipY + Math.sin(ang + 2.6) * 4);
   ctx.stroke();
-  ctx.fillStyle = '#b9ab90';
-  ctx.font = '700 10px system-ui, sans-serif';
-  ctx.fillText('WIND', x + 122, ay);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = tac.flowReady ? '#7ef0b0' : '#8a7a60';
-  ctx.fillText(tac.flowReady ? 'NEXT SHOT +POWER' : 'PASS x3 = FLOW', x + 240, ay);
+  ctx.fillStyle = '#9fc4ff';
+  ctx.fillText(weather, cx + 34, y + 0.5);
 }
